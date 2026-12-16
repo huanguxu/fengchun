@@ -271,7 +271,7 @@ if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://fastly.jsdel
 /* ---------- 常量：选项 ---------- */
 const CHANNELS = ["淘宝","拼多多","1688","抖音","小红书","线下布料市场","直播间","其他"];
 const FABRIC_CATS = ["纯棉","棉麻","亚麻","雪纺","针织","牛仔","真丝","灯芯绒","法兰绒","印花布","纯色布","里布","其他"];
-const PATT_STYLES = ["上衣","衬衫","连衣裙","半裙","裤子","外套","包包","发饰","儿童装","其他"];
+const PATT_STYLES = ["上衣","衬衫","连衣裙","半裙","裤子","外套","包包","发饰","儿童装"];
 const SIZES = ["XS","S","M","L","XL","均码"];
 const ACC_CATS = ["拉链","纽扣","花边","织带","衬布","缝纫线","松紧带","魔术贴","珍珠/钻","填充棉","其他"];
 const TOOL_CATS = ["剪刀","缝纫针","缝纫机","熨斗/烫斗","尺子/划粉","拆线器","穿针器","锥子","锁边机","其他"];
@@ -339,7 +339,8 @@ const MEMO = {
   channel: memoStore("sewing-custom-channels-v1"),
   date: memoStore("sewing-custom-dates-v1"),
   width: memoStore("sewing-custom-widths-v1"),
-  fabricCat: memoStore("sewing-custom-fabriccats-v1")
+  fabricCat: memoStore("sewing-custom-fabriccats-v1"),
+  maker: memoStore("sewing-custom-makers-v1")
 };
 
 /* ---------- 表单临时图片数组（多选、原图） ---------- */
@@ -614,7 +615,7 @@ const FORMS = {
     {key:"note",label:"备注",type:"area"}
   ]},
   pattern:{ title:"新增纸样", fields:[
-    {key:"maker",label:"打版师",type:"text",ph:"打版师名字"},
+    {key:"maker",label:"打版师",type:"memo"},
     {key:"name",label:"款式名称",type:"text",ph:"请输入纸样名称",req:1},
     {key:"price",label:"纸样价格",type:"num",unit:"元"},
     {key:"size",label:"尺码",type:"tagsize"},
@@ -671,17 +672,19 @@ function openForm(type,id){
       return `<div class="field"><label>${f.label}${addBtn}</label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
     }
     if(f.type==="tags"){
-      const chips = allStyles().map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
+      const allTags=[...new Set([...allStyles(), ...(v?[String(v)]:[])])];
+      const chips = allTags.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
       return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewTag('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
     }
     if(f.type==="tagsize"){
-      const chips = allSizes().map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
+      const allSizes2=[...new Set([...allSizes(), ...(v?[String(v)]:[])])];
+      const chips = allSizes2.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
       return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewSize()"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
     }
     if(f.type==="memo"){
       const st=MEMO[f.key];
       const base=f.opts?f.opts.map(String):[];
-      const all=[...new Set([...base,...st.list.map(String)])];
+      const all=[...new Set([...base,...st.list.map(String), ...(v?[String(v)]:[])])];
       const chips=all.map(o=>chipHtml(o,v,f.key,f.key)).join("");
       const ph=f.key==="width"?"如：1.5 米":"";
       return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewMemo('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
@@ -981,7 +984,7 @@ function openNewSize(){
   }});
 }
 function openNewMemo(key){
-  const name=key==="width"?"幅宽":key==="channel"?"购买渠道":key==="date"?"购买时间":key;
+  const name=key==="width"?"幅宽":key==="channel"?"购买渠道":key==="date"?"购买时间":key==="maker"?"打版师":key;
   promptInput({title:"新建"+name,placeholder:"输入"+name,onOk:v=>{
     const st=MEMO[key]; if(!st.list.includes(v)){ st.list.push(v); st.save(); }
     const box=document.querySelector(`.chips[data-k="${key}"]`); if(box) addChipTo(box,v,key,key);
@@ -1092,7 +1095,7 @@ async function exportJSON(){
       }
     }
   }
-  const out = {...dump, _styles:CUSTOM_STYLES, _sizes:CUSTOM_SIZES, _channels:MEMO.channel.list, _dates:MEMO.date.list, _widths:MEMO.width.list, _fabricCats:MEMO.fabricCat.list};
+  const out = {...dump, _styles:CUSTOM_STYLES, _sizes:CUSTOM_SIZES, _channels:MEMO.channel.list, _dates:MEMO.date.list, _widths:MEMO.width.list, _fabricCats:MEMO.fabricCat.list, _makers:MEMO.maker.list};
   const blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});
   const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);
@@ -1125,6 +1128,7 @@ function importJSON(){
         if(Array.isArray(data._dates)){ data._dates.forEach(s=>{ if(!MEMO.date.list.includes(s)) MEMO.date.list.push(s); }); MEMO.date.save(); }
         if(Array.isArray(data._widths)){ data._widths.forEach(s=>{ if(!MEMO.width.list.includes(s)) MEMO.width.list.push(s); }); MEMO.width.save(); }
         if(Array.isArray(data._fabricCats)){ data._fabricCats.forEach(s=>{ if(!MEMO.fabricCat.list.includes(s)) MEMO.fabricCat.list.push(s); }); MEMO.fabricCat.save(); }
+        if(Array.isArray(data._makers)){ data._makers.forEach(s=>{ if(!MEMO.maker.list.includes(s)) MEMO.maker.list.push(s); }); MEMO.maker.save(); }
         save(); render(); toast("导入成功");
       }catch(err){ toast("文件格式不正确"); }
     };
