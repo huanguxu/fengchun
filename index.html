@@ -311,10 +311,12 @@ function memoStore(key){
   return { key, list:(()=>{ try{ return JSON.parse(localStorage.getItem(key))||[]; }catch(e){ return []; } })(),
     save(){ localStorage.setItem(this.key, JSON.stringify(this.list)); } };
 }
+const FLOWER_ICON="data:image/png;base64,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";
 const MEMO = {
   channel: memoStore("sewing-custom-channels-v1"),
   date: memoStore("sewing-custom-dates-v1"),
-  width: memoStore("sewing-custom-widths-v1")
+  width: memoStore("sewing-custom-widths-v1"),
+  fabricCat: memoStore("sewing-custom-fabriccats-v1")
 };
 
 /* ---------- 表单临时图片数组（多选、原图） ---------- */
@@ -323,6 +325,14 @@ let formPhotos = [];
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 function today(){ return new Date().toISOString().slice(0,10); }
 function fmt(n){ n=Number(n)||0; return (Math.round(n*100)/100).toString(); }
+function parseDateKey(s){
+  if(!s) return 0;
+  let t=String(s).trim().replace(/[./年月]/g,'-').replace(/日/g,'');
+  let d=new Date(t);
+  if(isNaN(d)){ const m=t.match(/(\d{4})-(\d{1,2})-(\d{1,2})/); if(m) d=new Date(+m[1],+m[2]-1,+m[3]); }
+  return isNaN(d)?0:d.getTime();
+}
+function dateKey(r){ return parseDateKey(r.date) || parseDateKey(r.createdAt) || 0; }
 function money(n){ return "¥" + (Number(n)||0).toFixed(2); }
 function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
@@ -366,7 +376,10 @@ function refreshList(){
 /* ---------- 首页 ---------- */
 function viewHome(){
   const fab = DB.fabric;
-  const spend = fab.reduce((s,r)=>s+(Number(r.totalPrice)||0),0);
+  const spend = fab.reduce((s,r)=>s+(Number(r.totalPrice)||0),0)
+    + DB.pattern.reduce((s,r)=>s+(Number(r.price)||0),0)
+    + DB.accessory.reduce((s,r)=>s+(Number(r.totalPrice)||0),0)
+    + DB.tool.reduce((s,r)=>s+(Number(r.totalPrice)||0),0);
   const buyM = fab.reduce((s,r)=>s+(Number(r.length)||0),0);
   const pCount = DB.pattern.length;
   const atCount = DB.accessory.length + DB.tool.length;
@@ -464,7 +477,10 @@ function filtered(arr){
     return hay.includes(kw);
   });
   if(listFilter && listFilter.includes(":")){ const [k,v]=listFilter.split(": "); if(v) a=a.filter(r=>r[k]===v); }
-  a=[...a].sort((x,y)=> sortAsc ? String(x.name).localeCompare(String(y.name),"zh") : String(y.createdAt).localeCompare(String(x.createdAt)));
+  a=[...a].sort((x,y)=>{
+    const tx=dateKey(x), ty=dateKey(y);
+    return sortAsc ? tx-ty : ty-tx;
+  });
   return a;
 }
 
@@ -551,7 +567,7 @@ const FORMS = {
     {key:"width",label:"幅宽",type:"memo",opts:[1.1,1.45,2]},
     {key:"unitPrice",label:"单价",type:"num",unit:"元/米"},
     {key:"totalPrice",label:"总价",type:"num",unit:"元",auto:"length*unitPrice"},
-    {key:"category",label:"布料类型",type:"chips",opts:FABRIC_CATS},
+    {key:"category",label:"布料类型",type:"chips",opts:FABRIC_CATS,memo:"fabricCat"},
     {key:"channel",label:"购买渠道",type:"memo"},
     {key:"date",label:"购买时间",type:"memo"},
     {key:"note",label:"备注",type:"area"}
@@ -603,14 +619,22 @@ function openForm(type,id){
     if(f.type==="date") return `<div class="field"><label>${f.label}</label><input type="date" data-k="${f.key}" value="${v||today()}"></div>`;
     if(f.type==="area") return `<div class="field"><label>${f.label}</label><textarea data-k="${f.key}" placeholder="请输入备注信息">${esc(v)}</textarea></div>`;
     if(f.type==="select") return `<div class="field"><label>${f.label}</label><select data-k="${f.key}"><option value="">请选择</option>${f.opts.map(o=>`<option ${o===v?"selected":""}>${o}</option>`).join("")}</select></div>`;
-    if(f.type==="chips") return `<div class="field"><label>${f.label}</label><div class="chips" data-k="${f.key}">${f.opts.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${o}">${o}</div>`).join("")}</div></div>`;
+    if(f.type==="chips"){
+      const memoKey=f.memo;
+      const base=f.opts.map(String);
+      const custom=memoKey?MEMO[memoKey].list.map(String):[];
+      const all=[...new Set([...base,...custom])];
+      const chips=all.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
+      const addBtn=memoKey?`<button class="add-tag" type="button" onclick="openNewChip('${memoKey}','${f.key}','${f.label}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button>`:"";
+      return `<div class="field"><label>${f.label}${addBtn}</label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
+    }
     if(f.type==="tags"){
       const chips = allStyles().map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
-      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewTag('${f.key}')"><img class="flower-ic" src="data:image/png;base64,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" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
+      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewTag('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
     }
     if(f.type==="tagsize"){
       const chips = allSizes().map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
-      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewSize()"><img class="flower-ic" src="data:image/png;base64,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" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
+      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewSize()"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
     }
     if(f.type==="memo"){
       const st=MEMO[f.key];
@@ -618,7 +642,7 @@ function openForm(type,id){
       const all=[...new Set([...base,...st.list.map(String)])];
       const chips=all.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
       const ph=f.key==="width"?"如：1.5 米":"";
-      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewMemo('${f.key}')"><img class="flower-ic" src="data:image/png;base64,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" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
+      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewMemo('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
     }
     if(f.type==="file") return `<div class="field"><label>${f.label}</label><button type="button" style="background:var(--pri-soft);color:var(--pri-deep);padding:10px 16px;border-radius:12px;" onclick="document.getElementById('fileIn').click()">选择 PLT 或 PDF</button><input type="file" id="fileIn" accept="${f.accept}" hidden><div class="file-hint" id="fileName">${rec.fileName?esc(rec.fileName):"还没有选择纸样文件（仅记录文件名，不上传内容）"}</div></div>`;
     return `<div class="field"><label>${f.label}${f.req?'<span class="req"> *</span>':""}</label><input type="text" data-k="${f.key}" value="${esc(v)}" placeholder="${f.ph||""}"></div>`;
@@ -818,6 +842,12 @@ function openNewMemo(key){
     const box=document.querySelector(`.chips[data-k="${key}"]`); if(box) addChipTo(box,v);
   }});
 }
+function openNewChip(memoKey,fieldKey,label){
+  promptInput({title:"新建"+label,placeholder:"输入"+label,onOk:v=>{
+    const st=MEMO[memoKey]; if(!st.list.includes(v)){ st.list.push(v); st.save(); }
+    const box=document.querySelector(`.chips[data-k="${fieldKey}"]`); if(box) addChipTo(box,v);
+  }});
+}
 
 function closeForm(){ document.getElementById("modalRoot").innerHTML=""; editing={type:null,id:null}; }
 
@@ -903,7 +933,7 @@ async function exportJSON(){
       }
     }
   }
-  const out = {...dump, _styles:CUSTOM_STYLES, _sizes:CUSTOM_SIZES, _channels:MEMO.channel.list, _dates:MEMO.date.list, _widths:MEMO.width.list};
+  const out = {...dump, _styles:CUSTOM_STYLES, _sizes:CUSTOM_SIZES, _channels:MEMO.channel.list, _dates:MEMO.date.list, _widths:MEMO.width.list, _fabricCats:MEMO.fabricCat.list};
   const blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});
   const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);
@@ -935,6 +965,7 @@ function importJSON(){
         if(Array.isArray(data._channels)){ data._channels.forEach(s=>{ if(!MEMO.channel.list.includes(s)) MEMO.channel.list.push(s); }); MEMO.channel.save(); }
         if(Array.isArray(data._dates)){ data._dates.forEach(s=>{ if(!MEMO.date.list.includes(s)) MEMO.date.list.push(s); }); MEMO.date.save(); }
         if(Array.isArray(data._widths)){ data._widths.forEach(s=>{ if(!MEMO.width.list.includes(s)) MEMO.width.list.push(s); }); MEMO.width.save(); }
+        if(Array.isArray(data._fabricCats)){ data._fabricCats.forEach(s=>{ if(!MEMO.fabricCat.list.includes(s)) MEMO.fabricCat.list.push(s); }); MEMO.fabricCat.save(); }
         save(); render(); toast("导入成功");
       }catch(err){ toast("文件格式不正确"); }
     };
