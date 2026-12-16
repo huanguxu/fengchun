@@ -272,7 +272,7 @@ if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://fastly.jsdel
 const CHANNELS = ["淘宝","拼多多","1688","抖音","小红书","线下布料市场","直播间","其他"];
 const FABRIC_CATS = ["纯棉","棉麻","亚麻","雪纺","针织","牛仔","真丝","灯芯绒","法兰绒","印花布","纯色布","里布","其他"];
 const PATT_STYLES = ["上衣","衬衫","连衣裙","半裙","裤子","外套","包包","发饰","儿童装"];
-const SIZES = ["XS","S","M","L","XL","均码"];
+const SIZES = ["全码","均码","XS","S","M","L","XL","2XL","3XL","4XL"];
 const ACC_CATS = ["拉链","纽扣","花边","织带","衬布","缝纫线","松紧带","魔术贴","珍珠/钻","填充棉","其他"];
 const TOOL_CATS = ["剪刀","缝纫针","缝纫机","熨斗/烫斗","尺子/划粉","拆线器","穿针器","锥子","锁边机","其他"];
 const UNITS = ["米","个","包","卷","条","对","把","套"];
@@ -1013,7 +1013,7 @@ async function saveForm(){
   const rec = id ? DB[type].find(x=>x.id===id) : { id:uid(), createdAt:new Date().toISOString() };
   cfg.fields.forEach(f=>{
     let el;
-    if(f.type==="chips"||f.type==="tags"||f.type==="tagsize"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]=on?on.dataset.v:""; return; }
+    if(f.type==="chips"||f.type==="tags"||f.type==="tagsize"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:(rec[f.key]??""); return; }
     if(f.type==="memo"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:(rec[f.key]??""); return; }
     if(f.type==="file"){
       rec.files = formFiles.map(ff=>({...ff}));
