@@ -182,6 +182,7 @@
   .fp-body{ flex:1; position:relative; background:#f1e8e2; }
   .fp-body iframe, .fp-body embed{ width:100%; height:100%; border:none; }
   .fp-fallback{ padding:30px 22px; text-align:center; color:var(--sub); font-size:13px; line-height:1.8; }
+  .fp-tip{ position:absolute; left:0; right:0; bottom:0; z-index:1; padding:10px 16px; background:rgba(255,250,246,.95); color:var(--sub); font-size:12px; text-align:center; line-height:1.6; }
   .field{ margin-bottom:10px; }
   .field label{ font-size:13px; color:var(--txt); font-weight:600; display:flex; align-items:center; margin-bottom:5px; }
   .field label .req{ color:var(--danger); margin-left:5px; }
@@ -197,7 +198,7 @@
   .chips{ display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
   .chip{ padding:6px 12px; border-radius:18px; background:#f1e6dd; font-size:12.5px; color:var(--sub); border:1px solid transparent; display:inline-flex; align-items:center; gap:5px; position:relative; }
   .chip.on{ background:var(--pri); color:#fff8f2; border-color:var(--pri-deep); }
-  .chip-del{ position:absolute; top:-8px; right:-8px; width:14px; height:14px; background:none; color:var(--sub); border:none; font-size:13px; line-height:14px; text-align:center; padding:0; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; opacity:.7; }
+  .chip-del{ position:absolute; top:-7px; right:-7px; width:15px; height:15px; background:none; color:var(--sub); border:none; font-size:12px; line-height:15px; text-align:center; padding:0; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; opacity:.75; }
   .chip-del:active{ color:var(--danger); opacity:1; }
   .tag-new{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; }
   .tag-new input{ flex:1; min-width:130px; background:#f7ece5; border:1px solid rgba(201,168,106,.22); border-radius:18px; padding:6px 12px; outline:none; font-size:13px; color:var(--txt); }
@@ -368,17 +369,6 @@ function actMemo(btn){
   const st=MEMO[memoKey];
   const i=st.list.indexOf(val); if(i>=0){ st.list.splice(i,1); st.save(); }
   chip.remove();
-}
-function editMemoChip(chip){
-  const memoKey=chip.dataset.memo, val=chip.dataset.v;
-  if(!memoKey) return;
-  const st=MEMO[memoKey];
-  promptInput({title:"编辑",placeholder:"输入新内容",value:val,onOk:nv=>{
-    nv=nv.trim(); if(!nv) return;
-    const i=st.list.indexOf(val); if(i>=0){ st.list[i]=nv; st.save(); }
-    chip.dataset.v=nv; const t=chip.querySelector(".chip-t"); if(t) t.textContent=nv;
-    const box=chip.closest(".chips"); if(box){ box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); chip.classList.add("on"); }
-  }});
 }
 function money(n){ return "¥" + (Number(n)||0).toFixed(2); }
 function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -713,7 +703,6 @@ function openForm(type,id){
   document.querySelectorAll(".chips").forEach(c=>{
     c.querySelectorAll(".chip").forEach(ch=>ch.onclick=e=>{
       if(e.target.closest(".chip-del")) return;
-      if(ch.dataset.memo){ editMemoChip(ch); return; }
       c.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); ch.classList.add("on");
     });
   });
@@ -850,12 +839,24 @@ function renderFileList(){
       </span>
     </div>`).join("");
 }
+function mimeOf(name,type){
+  const e=(name.split('.').pop()||'').toLowerCase();
+  if(e==='pdf') return 'application/pdf';
+  if(e==='plt') return 'application/vnd.hp-plotter';
+  return type||'application/octet-stream';
+}
+function dlName(f){
+  let n=(f.name||'纸样文件').trim()||'纸样文件';
+  const e=(n.split('.').pop()||'').toLowerCase();
+  if(!['pdf','plt'].includes(e)) n+='.pdf';
+  return n;
+}
 async function getFileBlob(f){
   if(!f) return null;
   if(f._file) return f._file;
   const buf=await idbGetF(f.fid);
   if(!buf) return null;
-  return new Blob([buf],{type:f.type||"application/octet-stream"});
+  return new Blob([buf],{type:mimeOf(f.name,f.type)});
 }
 async function openFile(i){
   const f=formFiles[i]; const blob=await getFileBlob(f);
@@ -865,8 +866,8 @@ async function openFile(i){
   const isPdf=ext==='pdf'||blob.type==='application/pdf';
   const layer=document.createElement('div'); layer.className='file-preview';
   const body = isPdf
-    ? `<iframe src="${url}"></iframe>`
-    : `<div class="fp-fallback">该格式无法在页面内预览<br>请点下方「下载」后用本地应用打开</div>`;
+    ? `<iframe src="${url}"></iframe><div class="fp-tip">若此处空白，请点上方「下载」，用手机 PDF 阅读器打开</div>`
+    : `<div class="fp-fallback">该格式无法在页面内预览<br>请点上方「下载」后用本地应用打开</div>`;
   layer.innerHTML=`
     <div class="fp-head">
       <span class="fp-name">${esc(f.name)}</span>
@@ -887,8 +888,9 @@ async function downloadFile(i){
   const f=formFiles[i]; const blob=await getFileBlob(f);
   if(!blob){ toast("文件不在本机浏览器"); return; }
   const url=URL.createObjectURL(blob);
-  const a=document.createElement("a"); a.href=url; a.download=f.name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),2000);
+  const a=document.createElement("a"); a.href=url; a.download=dlName(f); a.rel="noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
 function delFile(i){ formFiles.splice(i,1); renderFileList(); }
 /* 点开：先用缩略占位，异步取高清替换 */
@@ -941,7 +943,6 @@ function addChipTo(box,val,memoKey,fieldKey){
     chip.innerHTML=inner;
     chip.onclick=e=>{
       if(e.target.closest(".chip-del")) return;
-      if(memoKey){ editMemoChip(chip); return; }
       box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); chip.classList.add("on");
     };
     box.appendChild(chip);
