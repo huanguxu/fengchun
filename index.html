@@ -163,6 +163,14 @@
   .photo-grid .pitem .del{ position:absolute; top:3px; right:3px; width:20px; height:20px; border-radius:50%; background:rgba(74,56,54,.6); color:#fff; font-size:13px; line-height:20px; text-align:center; cursor:pointer; }
   .photo-grid .add{ width:100%; aspect-ratio:1; border:1.5px dashed #d9b8a8; border-radius:13px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:var(--sub); font-size:11px; background:#fff; cursor:pointer; line-height:1.4; gap:2px; }
   .photo-grid .pitem{ cursor:zoom-in; }
+  .file-list{ display:flex; flex-direction:column; gap:8px; margin-bottom:8px; }
+  .file-item{ display:flex; align-items:center; gap:8px; background:#f7ece5; border:1px solid rgba(201,168,106,.2); border-radius:12px; padding:8px 10px; }
+  .file-name{ flex:1; min-width:0; font-size:12.5px; color:var(--txt); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .file-size{ font-size:11px; color:var(--sub); flex-shrink:0; }
+  .file-ops{ display:flex; align-items:center; gap:6px; flex-shrink:0; }
+  .file-ops button{ background:var(--pri-soft); color:var(--pri-deep); border:none; font-size:11.5px; padding:4px 9px; border-radius:9px; cursor:pointer; }
+  .file-ops .file-del{ background:#f6e3e2; color:var(--danger); width:22px; height:22px; border-radius:50%; padding:0; }
+  .file-add{ background:var(--pri-soft); color:var(--pri-deep); border:1px dashed rgba(201,168,106,.4); padding:10px 16px; border-radius:12px; font-size:13px; cursor:pointer; }
   .lightbox{ position:fixed; inset:0; background:rgba(38,24,27,.93); z-index:9999; display:flex; align-items:center; justify-content:center; padding:28px; }
   .lightbox img{ max-width:100%; max-height:100%; border-radius:12px; box-shadow:0 8px 40px rgba(0,0,0,.4); }
   .lightbox .lb-close{ position:absolute; top:18px; right:22px; width:38px; height:38px; border-radius:50%; background:rgba(255,255,255,.18); color:#fff; font-size:24px; line-height:38px; text-align:center; cursor:pointer; }
@@ -179,11 +187,10 @@
   .unit-suffix input{ padding-right:44px; }
   .unit-suffix .u{ position:absolute; right:13px; top:9px; font-size:12.5px; color:var(--sub); }
   .chips{ display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
-  .chip{ padding:6px 12px; border-radius:18px; background:#f1e6dd; font-size:12.5px; color:var(--sub); border:1px solid transparent; display:inline-flex; align-items:center; gap:5px; }
+  .chip{ padding:6px 12px; border-radius:18px; background:#f1e6dd; font-size:12.5px; color:var(--sub); border:1px solid transparent; display:inline-flex; align-items:center; gap:5px; position:relative; }
   .chip.on{ background:var(--pri); color:#fff8f2; border-color:var(--pri-deep); }
-  .chip-act{ background:none; border:none; padding:0; font-size:11px; line-height:1; cursor:pointer; color:inherit; opacity:.65; display:inline-flex; align-items:center; }
-  .chip-act:active{ opacity:1; }
-  .chip.on .chip-act{ color:#fff8f2; }
+  .chip-del{ position:absolute; top:-6px; right:-6px; width:17px; height:17px; border-radius:50%; background:var(--pri-deep); color:#fff8f2; border:none; font-size:11px; line-height:17px; text-align:center; padding:0; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+  .chip-del:active{ background:var(--danger); }
   .tag-new{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; }
   .tag-new input{ flex:1; min-width:130px; background:#f7ece5; border:1px solid rgba(201,168,106,.22); border-radius:18px; padding:6px 12px; outline:none; font-size:13px; color:var(--txt); }
   .tag-new button{ white-space:nowrap; background:var(--pri-soft); color:var(--pri-deep); border:none; padding:6px 13px; border-radius:18px; font-size:12.5px; cursor:pointer; }
@@ -324,6 +331,8 @@ const MEMO = {
 
 /* ---------- 表单临时图片数组（多选、原图） ---------- */
 let formPhotos = [];
+/* ---------- 表单临时附件数组（多选，File 暂存，保存入 IDB） ---------- */
+let formFiles = [];
 
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 function today(){ return new Date().toISOString().slice(0,10); }
@@ -340,26 +349,28 @@ function chipHtml(o, v, memoKey, fieldKey){
   const custom = memoKey && MEMO[memoKey].list.includes(String(o));
   const on = String(o)===String(v)?"on":"";
   let inner = `<span class="chip-t">${esc(o)}</span>`;
-  if(custom) inner += `<button type="button" class="chip-act" data-act="edit" title="编辑" onclick="actMemo(this)">✎</button><button type="button" class="chip-act" data-act="del" title="删除" onclick="actMemo(this)">✕</button>`;
+  if(custom) inner += `<button type="button" class="chip-del" title="删除" onclick="actMemo(this)">×</button>`;
   const meta = memoKey ? `data-memo="${memoKey}" data-field="${fieldKey}"` : "";
   return `<div class="chip ${on}" data-v="${esc(o)}" ${meta}>${inner}</div>`;
 }
 function actMemo(btn){
   const chip=btn.closest(".chip");
-  const memoKey=chip.dataset.memo, fieldKey=chip.dataset.field, val=chip.dataset.v;
-  const act=btn.dataset.act;
+  const memoKey=chip.dataset.memo, val=chip.dataset.v;
   if(!memoKey) return;
   const st=MEMO[memoKey];
-  if(act==="del"){
-    const i=st.list.indexOf(val); if(i>=0){ st.list.splice(i,1); st.save(); }
-    chip.remove();
-  } else {
-    promptInput({title:"编辑",placeholder:"输入新内容",onOk:nv=>{
-      nv=nv.trim(); if(!nv||nv===val) return;
-      const i=st.list.indexOf(val); if(i>=0){ st.list[i]=nv; st.save(); }
-      chip.dataset.v=nv; const t=chip.querySelector(".chip-t"); if(t) t.textContent=nv;
-    }});
-  }
+  const i=st.list.indexOf(val); if(i>=0){ st.list.splice(i,1); st.save(); }
+  chip.remove();
+}
+function editMemoChip(chip){
+  const memoKey=chip.dataset.memo, val=chip.dataset.v;
+  if(!memoKey) return;
+  const st=MEMO[memoKey];
+  promptInput({title:"编辑",placeholder:"输入新内容",value:val,onOk:nv=>{
+    nv=nv.trim(); if(!nv) return;
+    const i=st.list.indexOf(val); if(i>=0){ st.list[i]=nv; st.save(); }
+    chip.dataset.v=nv; const t=chip.querySelector(".chip-t"); if(t) t.textContent=nv;
+    const box=chip.closest(".chips"); if(box){ box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); chip.classList.add("on"); }
+  }});
 }
 function money(n){ return "¥" + (Number(n)||0).toFixed(2); }
 function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -537,7 +548,7 @@ function listPattern(){
   html += arr.map(r=>card(r,ic('pattern'),
     [
       r.size?`尺码 ${esc(r.size)}`:"",
-      r.fileName?`附件 ${esc(r.fileName)}`:"",
+      (r.files&&r.files.length)?`附件 ${r.files.length} 个`:(r.fileName?`附件 ${esc(r.fileName)}`:""),
       r.channel?`${esc(r.channel)} · ${r.date||""}`:(r.date||""),
       r.price?`<span class="price">${money(r.price)}</span>`:""
     ].filter(Boolean),
@@ -608,7 +619,7 @@ const FORMS = {
     {key:"style",label:"款式",type:"tags"},
     {key:"channel",label:"购买渠道",type:"memo"},
     {key:"date",label:"购买时间",type:"memo"},
-    {key:"file",label:"纸样文件（PLT / PDF，仅记录文件名）",type:"file",accept:".plt,.pdf"},
+    {key:"file",label:"纸样文件（PLT / PDF，可多选）",type:"file",accept:".plt,.pdf"},
     {key:"note",label:"备注",type:"area"}
   ]},
   accessory:{ title:"新增辅料", fields:[
@@ -639,6 +650,7 @@ function openForm(type,id){
   const cfg = FORMS[editing.type];
   const rec = id ? DB[editing.type].find(x=>x.id===id) : {};
   formPhotos = (rec.photos && rec.photos.length) ? [...rec.photos] : (rec.photo ? [rec.photo] : []);
+  formFiles = (rec.files && rec.files.length) ? [...rec.files] : [];
   const photoHtml = `<div id="photoGrid" class="photo-grid"></div>`;
 
   let fieldsHtml = cfg.fields.map(f=>{
@@ -672,7 +684,7 @@ function openForm(type,id){
       const ph=f.key==="width"?"如：1.5 米":"";
       return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewMemo('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
     }
-    if(f.type==="file") return `<div class="field"><label>${f.label}</label><button type="button" style="background:var(--pri-soft);color:var(--pri-deep);padding:10px 16px;border-radius:12px;" onclick="document.getElementById('fileIn').click()">选择 PLT 或 PDF</button><input type="file" id="fileIn" accept="${f.accept}" hidden><div class="file-hint" id="fileName">${rec.fileName?esc(rec.fileName):"还没有选择纸样文件（仅记录文件名，不上传内容）"}</div></div>`;
+    if(f.type==="file") return `<div class="field"><label>${f.label}</label><div id="fileList" class="file-list"></div><button type="button" class="file-add" onclick="document.getElementById('fileIn').click()">选择 PLT / PDF（可多选）</button><input type="file" id="fileIn" accept="${f.accept}" multiple hidden><div class="file-hint">文件保存在本机浏览器，可打开或下载</div></div>`;
     return `<div class="field"><label>${f.label}${f.req?'<span class="req"> *</span>':""}</label><input type="text" data-k="${f.key}" value="${esc(v)}" placeholder="${f.ph||""}"></div>`;
   }).join("");
 
@@ -692,15 +704,20 @@ function openForm(type,id){
   // 绑定芯片单选
   document.querySelectorAll(".chips").forEach(c=>{
     c.querySelectorAll(".chip").forEach(ch=>ch.onclick=e=>{
-      if(e.target.closest(".chip-act")) return;
+      if(e.target.closest(".chip-del")) return;
+      if(ch.dataset.memo){ editMemoChip(ch); return; }
       c.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); ch.classList.add("on");
     });
   });
   // 照片（多选、原图不压缩）
   renderPhotoGrid(); bindPhotoInput();
-  // 文件
+  // 附件文件（多选）
+  renderFileList();
   const fi = document.getElementById("fileIn");
-  if(fi) fi.onchange = e=>{ const f=e.target.files[0]; if(f) document.getElementById("fileName").textContent = `${f.name}（${(f.size/1024).toFixed(0)} KB）`; };
+  if(fi) fi.onchange = e=>{
+    for(const file of [...e.target.files]) formFiles.push({name:file.name,size:file.size,type:file.type,_file:file});
+    renderFileList(); e.target.value="";
+  };
   // 自动算总价：布料 长×单价（手动改过总价后不再覆盖）
   if(editing.type==="fabric"){
     const len=document.querySelector('[data-k="length"]'), up=document.querySelector('[data-k="unitPrice"]'), tp=document.querySelector('[data-k="totalPrice"]');
@@ -804,6 +821,48 @@ async function bindPhotoInput(){
   };
 }
 function delPhoto(i){ formPhotos.splice(i,1); renderPhotoGrid(); bindPhotoInput(); }
+
+/* ---------- 附件文件 ---------- */
+function fmtSize(n){
+  n=Number(n)||0;
+  if(n<1024) return n+" B";
+  if(n<1024*1024) return (n/1024).toFixed(1)+" KB";
+  return (n/1024/1024).toFixed(2)+" MB";
+}
+function renderFileList(){
+  const box=document.getElementById("fileList"); if(!box) return;
+  box.innerHTML=formFiles.map((f,i)=>`
+    <div class="file-item">
+      <span class="file-name" title="${esc(f.name)}">${esc(f.name)}</span>
+      <span class="file-size">${fmtSize(f.size)}</span>
+      <span class="file-ops">
+        <button type="button" onclick="openFile(${i})">打开</button>
+        <button type="button" onclick="downloadFile(${i})">下载</button>
+        <button type="button" class="file-del" onclick="delFile(${i})">×</button>
+      </span>
+    </div>`).join("");
+}
+async function getFileBlob(f){
+  if(!f) return null;
+  if(f._file) return f._file;
+  const buf=await idbGetF(f.fid);
+  if(!buf) return null;
+  return new Blob([buf],{type:f.type||"application/octet-stream"});
+}
+async function openFile(i){
+  const f=formFiles[i]; const blob=await getFileBlob(f);
+  if(!blob){ toast("文件不在本机浏览器"); return; }
+  const url=URL.createObjectURL(blob); window.open(url,"_blank");
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+async function downloadFile(i){
+  const f=formFiles[i]; const blob=await getFileBlob(f);
+  if(!blob){ toast("文件不在本机浏览器"); return; }
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a"); a.href=url; a.download=f.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function delFile(i){ formFiles.splice(i,1); renderFileList(); }
 /* 点开：先用缩略占位，异步取高清替换 */
 function openLightbox(hd,fallback){
   const lb=document.createElement("div"); lb.className="lightbox";
@@ -826,20 +885,20 @@ async function previewRecord(id,idx){
   if(hd) openLightbox(hd, q.t);
 }
 /* 新建标签：标题后跟＋小标签，点击弹出输入框 */
-function promptInput({title, placeholder, onOk}){
+function promptInput({title, placeholder, value, onOk}){
   const root=document.getElementById("modalRoot");
   root.insertAdjacentHTML("beforeend", `
     <div class="mask center" data-prompt="1">
       <div class="dlg prompt-dlg">
         <div class="dlg-title">${title}</div>
-        <div class="dlg-body"><input class="prompt-inp" id="promptInput" type="text" placeholder="${placeholder}"></div>
+        <div class="dlg-body"><input class="prompt-inp" id="promptInput" type="text" placeholder="${placeholder}" value="${esc(value||"")}"></div>
         <div class="dlg-actions">
           <button class="dlg-cancel" type="button" onclick="this.closest('.mask').remove()">取消</button>
-          <button class="dlg-ok" type="button" id="promptOk">添加</button>
+          <button class="dlg-ok" type="button" id="promptOk">保存</button>
         </div>
       </div>
     </div>`);
-  const inp=document.getElementById("promptInput"); inp.focus();
+  const inp=document.getElementById("promptInput"); inp.focus(); inp.select();
   document.getElementById("promptOk").onclick=()=>{ const v=(inp.value||"").trim(); if(!v) return; onOk(v); const m=document.querySelector('[data-prompt="1"]'); if(m) m.remove(); };
   inp.addEventListener("keydown",e=>{ if(e.key==="Enter") document.getElementById("promptOk").click(); });
 }
@@ -850,9 +909,13 @@ function addChipTo(box,val,memoKey,fieldKey){
     chip=document.createElement("div"); chip.className="chip on"; chip.dataset.v=val;
     if(memoKey){ chip.dataset.memo=memoKey; chip.dataset.field=fieldKey||memoKey; }
     let inner=`<span class="chip-t">${esc(val)}</span>`;
-    if(memoKey) inner+=`<button type="button" class="chip-act" data-act="edit" onclick="actMemo(this)">✎</button><button type="button" class="chip-act" data-act="del" onclick="actMemo(this)">✕</button>`;
+    if(memoKey) inner+=`<button type="button" class="chip-del" title="删除" onclick="actMemo(this)">×</button>`;
     chip.innerHTML=inner;
-    chip.onclick=e=>{ if(e.target.closest(".chip-act")) return; box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); chip.classList.add("on"); };
+    chip.onclick=e=>{
+      if(e.target.closest(".chip-del")) return;
+      if(memoKey){ editMemoChip(chip); return; }
+      box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); chip.classList.add("on");
+    };
     box.appendChild(chip);
   } else chip.classList.add("on");
 }
@@ -894,8 +957,7 @@ async function saveForm(){
     if(f.type==="chips"||f.type==="tags"||f.type==="tagsize"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]=on?on.dataset.v:""; return; }
     if(f.type==="memo"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:""; return; }
     if(f.type==="file"){
-      const fi=document.getElementById("fileIn");
-      if(fi&&fi.files[0]){ rec.fileName=fi.files[0].name; rec.fileSize=fi.files[0].size; }
+      rec.files = formFiles.map(ff=>({...ff}));
       return;
     }
     el=document.querySelector(`[data-k="${f.key}"]`);
@@ -905,6 +967,17 @@ async function saveForm(){
   });
   // 规整照片：纯字符串原样；已在 IDB 的只留引用；旧内嵌高清迁移到 IDB，localStorage 不存大图
   rec.photos = await Promise.all(formPhotos.map(normalizePhotoForStore));
+  // 附件文件：新文件读入 IDB，记录只留元数据与引用
+  rec.files = await Promise.all((rec.files||[]).map(async ff=>{
+    if(ff.fid) return {name:ff.name,size:ff.size,type:ff.type,fid:ff.fid};
+    if(ff._file){
+      const buf=await ff._file.arrayBuffer();
+      const fid="f"+uid();
+      const ok=await idbPutF(fid,buf);
+      return ok?{name:ff.name,size:ff.size,type:ff.type,fid}:{name:ff.name,size:ff.size,type:ff.type};
+    }
+    return {name:ff.name,size:ff.size,type:ff.type};
+  }));
   if(!id && !rec.createdAt) rec.createdAt=new Date().toISOString();
   rec.updatedAt=new Date().toISOString();
 
@@ -921,6 +994,9 @@ async function saveForm(){
   // 清理本次被移除照片的 IDB 高清，避免堆积
   const kept=new Set(rec.photos.map(p=>photoPair(p).fid).filter(Boolean));
   if(old && old.photos) old.photos.forEach(p=>{ const q=photoPair(p); if(q.fid && !kept.has(q.fid)) idbDelF(q.fid); });
+  // 清理本次被移除附件的 IDB 文件
+  const keptFiles=new Set((rec.files||[]).map(f=>f.fid).filter(Boolean));
+  if(old && old.files) old.files.forEach(f=>{ if(f.fid && !keptFiles.has(f.fid)) idbDelF(f.fid); });
   closeForm(); render(); toast("已保存");
 }
 
@@ -946,6 +1022,7 @@ function confirmDel(){
   if(type){
     const rec=DB[type].find(x=>x.id===id);
     if(rec&&rec.photos) rec.photos.forEach(p=>{ const q=photoPair(p); if(q.fid) idbDelF(q.fid); });
+    if(rec&&rec.files) rec.files.forEach(f=>{ if(f.fid) idbDelF(f.fid); });
     DB[type]=DB[type].filter(x=>x.id!==id); save(); render(); toast("已删除");
   }
   closeDel();
