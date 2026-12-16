@@ -179,8 +179,11 @@
   .unit-suffix input{ padding-right:44px; }
   .unit-suffix .u{ position:absolute; right:13px; top:9px; font-size:12.5px; color:var(--sub); }
   .chips{ display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
-  .chip{ padding:6px 12px; border-radius:18px; background:#f1e6dd; font-size:12.5px; color:var(--sub); border:1px solid transparent; }
+  .chip{ padding:6px 12px; border-radius:18px; background:#f1e6dd; font-size:12.5px; color:var(--sub); border:1px solid transparent; display:inline-flex; align-items:center; gap:5px; }
   .chip.on{ background:var(--pri); color:#fff8f2; border-color:var(--pri-deep); }
+  .chip-act{ background:none; border:none; padding:0; font-size:11px; line-height:1; cursor:pointer; color:inherit; opacity:.65; display:inline-flex; align-items:center; }
+  .chip-act:active{ opacity:1; }
+  .chip.on .chip-act{ color:#fff8f2; }
   .tag-new{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; }
   .tag-new input{ flex:1; min-width:130px; background:#f7ece5; border:1px solid rgba(201,168,106,.22); border-radius:18px; padding:6px 12px; outline:none; font-size:13px; color:var(--txt); }
   .tag-new button{ white-space:nowrap; background:var(--pri-soft); color:var(--pri-deep); border:none; padding:6px 13px; border-radius:18px; font-size:12.5px; cursor:pointer; }
@@ -333,6 +336,31 @@ function parseDateKey(s){
   return isNaN(d)?0:d.getTime();
 }
 function dateKey(r){ return parseDateKey(r.date) || parseDateKey(r.createdAt) || 0; }
+function chipHtml(o, v, memoKey, fieldKey){
+  const custom = memoKey && MEMO[memoKey].list.includes(String(o));
+  const on = String(o)===String(v)?"on":"";
+  let inner = `<span class="chip-t">${esc(o)}</span>`;
+  if(custom) inner += `<button type="button" class="chip-act" data-act="edit" title="编辑" onclick="actMemo(this)">✎</button><button type="button" class="chip-act" data-act="del" title="删除" onclick="actMemo(this)">✕</button>`;
+  const meta = memoKey ? `data-memo="${memoKey}" data-field="${fieldKey}"` : "";
+  return `<div class="chip ${on}" data-v="${esc(o)}" ${meta}>${inner}</div>`;
+}
+function actMemo(btn){
+  const chip=btn.closest(".chip");
+  const memoKey=chip.dataset.memo, fieldKey=chip.dataset.field, val=chip.dataset.v;
+  const act=btn.dataset.act;
+  if(!memoKey) return;
+  const st=MEMO[memoKey];
+  if(act==="del"){
+    const i=st.list.indexOf(val); if(i>=0){ st.list.splice(i,1); st.save(); }
+    chip.remove();
+  } else {
+    promptInput({title:"编辑",placeholder:"输入新内容",onOk:nv=>{
+      nv=nv.trim(); if(!nv||nv===val) return;
+      const i=st.list.indexOf(val); if(i>=0){ st.list[i]=nv; st.save(); }
+      chip.dataset.v=nv; const t=chip.querySelector(".chip-t"); if(t) t.textContent=nv;
+    }});
+  }
+}
 function money(n){ return "¥" + (Number(n)||0).toFixed(2); }
 function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
@@ -624,7 +652,7 @@ function openForm(type,id){
       const base=f.opts.map(String);
       const custom=memoKey?MEMO[memoKey].list.map(String):[];
       const all=[...new Set([...base,...custom])];
-      const chips=all.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
+      const chips=all.map(o=>chipHtml(o,v,memoKey,f.key)).join("");
       const addBtn=memoKey?`<button class="add-tag" type="button" onclick="openNewChip('${memoKey}','${f.key}','${f.label}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button>`:"";
       return `<div class="field"><label>${f.label}${addBtn}</label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
     }
@@ -640,7 +668,7 @@ function openForm(type,id){
       const st=MEMO[f.key];
       const base=f.opts?f.opts.map(String):[];
       const all=[...new Set([...base,...st.list.map(String)])];
-      const chips=all.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
+      const chips=all.map(o=>chipHtml(o,v,f.key,f.key)).join("");
       const ph=f.key==="width"?"如：1.5 米":"";
       return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewMemo('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
     }
@@ -663,7 +691,8 @@ function openForm(type,id){
 
   // 绑定芯片单选
   document.querySelectorAll(".chips").forEach(c=>{
-    c.querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{
+    c.querySelectorAll(".chip").forEach(ch=>ch.onclick=e=>{
+      if(e.target.closest(".chip-act")) return;
       c.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); ch.classList.add("on");
     });
   });
@@ -814,12 +843,16 @@ function promptInput({title, placeholder, onOk}){
   document.getElementById("promptOk").onclick=()=>{ const v=(inp.value||"").trim(); if(!v) return; onOk(v); const m=document.querySelector('[data-prompt="1"]'); if(m) m.remove(); };
   inp.addEventListener("keydown",e=>{ if(e.key==="Enter") document.getElementById("promptOk").click(); });
 }
-function addChipTo(box,val){
+function addChipTo(box,val,memoKey,fieldKey){
   box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on"));
   let chip=box.querySelector(`.chip[data-v="${CSS.escape(val)}"]`);
   if(!chip){
-    chip=document.createElement("div"); chip.className="chip on"; chip.dataset.v=val; chip.textContent=val;
-    chip.onclick=()=>{ box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); chip.classList.add("on"); };
+    chip=document.createElement("div"); chip.className="chip on"; chip.dataset.v=val;
+    if(memoKey){ chip.dataset.memo=memoKey; chip.dataset.field=fieldKey||memoKey; }
+    let inner=`<span class="chip-t">${esc(val)}</span>`;
+    if(memoKey) inner+=`<button type="button" class="chip-act" data-act="edit" onclick="actMemo(this)">✎</button><button type="button" class="chip-act" data-act="del" onclick="actMemo(this)">✕</button>`;
+    chip.innerHTML=inner;
+    chip.onclick=e=>{ if(e.target.closest(".chip-act")) return; box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); chip.classList.add("on"); };
     box.appendChild(chip);
   } else chip.classList.add("on");
 }
@@ -839,13 +872,13 @@ function openNewMemo(key){
   const name=key==="width"?"幅宽":key==="channel"?"购买渠道":key==="date"?"购买时间":key;
   promptInput({title:"新建"+name,placeholder:"输入"+name,onOk:v=>{
     const st=MEMO[key]; if(!st.list.includes(v)){ st.list.push(v); st.save(); }
-    const box=document.querySelector(`.chips[data-k="${key}"]`); if(box) addChipTo(box,v);
+    const box=document.querySelector(`.chips[data-k="${key}"]`); if(box) addChipTo(box,v,key,key);
   }});
 }
 function openNewChip(memoKey,fieldKey,label){
   promptInput({title:"新建"+label,placeholder:"输入"+label,onOk:v=>{
     const st=MEMO[memoKey]; if(!st.list.includes(v)){ st.list.push(v); st.save(); }
-    const box=document.querySelector(`.chips[data-k="${fieldKey}"]`); if(box) addChipTo(box,v);
+    const box=document.querySelector(`.chips[data-k="${fieldKey}"]`); if(box) addChipTo(box,v,memoKey,fieldKey);
   }});
 }
 
