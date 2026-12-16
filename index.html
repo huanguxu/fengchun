@@ -189,7 +189,7 @@
   .field input[type=text],.field input[type=number],.field input[type=date],.field select,.field textarea{
     width:100%; background:#f7ece5; border:1px solid rgba(201,168,106,.22); border-radius:11px; padding:9px 12px; outline:none; color:var(--txt); font-size:14px;
   }
-  .field textarea{ resize:vertical; min-height:52px; }
+  .field textarea{ resize:vertical; min-height:64px; line-height:1.6; overflow-y:hidden; }
   .two{ display:flex; gap:12px; }
   .two .field{ flex:1; }
   .unit-suffix{ position:relative; }
@@ -376,6 +376,7 @@ function actMemo(btn){
   chip.remove();
 }
 function money(n){ return "¥" + (Number(n)||0).toFixed(2); }
+function autoGrow(ta){ ta.style.height="auto"; ta.style.height=ta.scrollHeight+"px"; }
 function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
 /* ---------- 路由 ---------- */
@@ -713,6 +714,12 @@ function openForm(type,id){
       c.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); ch.classList.add("on");
     });
   });
+  // 备注框按内容自适应高度
+  document.querySelectorAll('textarea[data-k]').forEach(ta=>{
+    const grow=()=>autoGrow(ta);
+    ta.addEventListener('input',grow);
+    requestAnimationFrame(()=>requestAnimationFrame(grow));
+  });
   // 照片（多选、原图不压缩）
   renderPhotoGrid(); bindPhotoInput();
   // 附件文件（多选）
@@ -1007,7 +1014,7 @@ async function saveForm(){
   cfg.fields.forEach(f=>{
     let el;
     if(f.type==="chips"||f.type==="tags"||f.type==="tagsize"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]=on?on.dataset.v:""; return; }
-    if(f.type==="memo"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:""; return; }
+    if(f.type==="memo"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:(rec[f.key]??""); return; }
     if(f.type==="file"){
       rec.files = formFiles.map(ff=>({...ff}));
       return;
