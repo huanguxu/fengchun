@@ -312,7 +312,7 @@ function load(){
 }
 function save(){
   try{ localStorage.setItem(KEY, JSON.stringify(DB)); return true; }
-  catch(e){ toast("本机存储空间已满，请删除部分旧照片后再保存"); return false; }
+  catch(e){ toast("本机存储空间已满：可先在「数据管理」清理冗余缓存，或导出备份后删除不用的旧记录"); return false; }
 }
 
 /* ---------- 自定义款式标签记忆 ---------- */
@@ -409,6 +409,7 @@ function render(){
     v.innerHTML = FNS[current]();
   }
   bindListEvents();
+  if(current==="more") refreshStorageNote();
   window.scrollTo(0,0);
 }
 function refreshList(){
@@ -591,10 +592,11 @@ function viewMore(){
     <div class="section-title">分类管理</div>
     <div class="menu">${rows.map(r=>`<div class="mi" onclick="route('${r[0]}')"><span class="ic">${ic(r[1])}</span><span class="tx">${r[2]}</span><span class="cnt">${r[3]}</span><span class="arrow">›</span></div>`).join("")}</div>
     <div class="section-title">数据管理</div>
-    <div class="section-note">数据只保存在本机浏览器，建议定期导出备份</div>
+    <div class="section-note" id="storageNote">数据只保存在本机浏览器，建议定期导出备份</div>
     <div class="menu">
       <div class="mi" onclick="exportJSON()"><span class="ic">${ic('export')}</span><span class="tx">导出 JSON 备份</span><span class="arrow">›</span></div>
       <div class="mi" onclick="importJSON()"><span class="ic">${ic('import')}</span><span class="tx">导入 JSON 备份</span><span class="arrow">›</span></div>
+      <div class="mi" onclick="cleanOrphans()"><span class="ic">${ic('trash')}</span><span class="tx">清理冗余缓存</span><span class="arrow">›</span></div>
       <div class="mi" onclick="clearAll()"><span class="ic">${ic('trash')}</span><span class="tx" style="color:var(--danger)">清空全部数据</span><span class="arrow">›</span></div>
     </div>`;
 }
@@ -783,6 +785,40 @@ async function idbDelF(fid){
   if(!fid) return;
   try{ const db=await openMedia(); await new Promise(res=>{ const tx=db.transaction("photos","readwrite"); tx.objectStore("photos").delete(fid); tx.oncomplete=()=>res(); tx.onerror=()=>res(); }); }catch(e){}
 }
+/* 清理未被任何记录引用的 IDB 冗余缓存（保存失败 / 旧版本残留），返回清理条数 */
+async function sweepOrphans(){
+  const ref=new Set();
+  for(const k of ["fabric","pattern","accessory","tool"])
+    for(const r of DB[k]||[]){
+      (r.photos||[]).forEach(p=>{ const q=photoPair(p); if(q.fid) ref.add(q.fid); });
+      (r.files||[]).forEach(f=>{ if(f.fid) ref.add(f.fid); });
+    }
+  let removed=0;
+  try{
+    const db=await openMedia();
+    await new Promise(res=>{
+      const tx=db.transaction("photos","readwrite"); const st=tx.objectStore("photos");
+      const rq=st.getAllKeys();
+      rq.onsuccess=()=>{ (rq.result||[]).forEach(k=>{ if(!ref.has(k)){ st.delete(k); removed++; } }); tx.oncomplete=res; };
+      rq.onerror=res;
+    });
+  }catch(e){}
+  return removed;
+}
+async function idbCount(){
+  try{ const db=await openMedia(); return await new Promise(res=>{ const tx=db.transaction("photos","readonly"); const rq=tx.objectStore("photos").count(); rq.onsuccess=()=>res(rq.result); rq.onerror=()=>res(0); }); }catch(e){ return 0; }
+}
+async function storageReport(){
+  let usage=0, quota=0;
+  try{ const e=await navigator.storage.estimate(); usage=e.usage||0; quota=e.quota||0; }catch(e){}
+  return { usage, quota, idbCount:await idbCount() };
+}
+function fmtBytes(n){
+  n=Number(n)||0;
+  if(n<1024) return n+" B";
+  if(n<1024*1024) return (n/1024).toFixed(1)+" KB";
+  return (n/1024/1024).toFixed(2)+" MB";
+}
 /* 归一化：兼容纯字符串、旧双图 {t,f}、新结构 {t,fid} */
 function photoPair(p){
   if(typeof p==="string"||p==null) return {t:p||"", f:p||"", fid:""};
@@ -793,7 +829,7 @@ async function normalizePhotoForStore(p){
   if(typeof p==="string") return p;
   const q=photoPair(p);
   if(q.fid) return {t:q.t, fid:q.fid};
-  if(q.f){ const fid="m"+uid(); const ok=await idbPutF(fid,q.f); return ok?{t:q.t,fid}:{t:q.t,f:q.f}; }
+  if(q.f){ const fid="m"+uid(); const ok=await idbPutF(fid,q.f); return ok?{t:q.t,fid}:{t:q.t}; }
   return {t:q.t,fid:""};
 }
 function compressImage(file){
@@ -809,7 +845,7 @@ function compressImage(file){
           c.getContext("2d").drawImage(img,0,0,w,h);
           return c.toDataURL("image/jpeg",q);
         };
-        resolve({ t:mk(360,0.7), f:mk(1600,0.85) });
+        resolve({ t:mk(240,0.6), f:mk(1200,0.72) });
       };
       img.onerror=()=>resolve({t:ev.target.result,f:ev.target.result});
       img.src=ev.target.result;
@@ -824,7 +860,7 @@ async function bindPhotoInput(){
       const src=await compressImage(file);
       const fid="m"+uid();
       const ok=await idbPutF(fid, src.f);
-      formPhotos.push(ok ? { t:src.t, fid } : { t:src.t, f:src.f });
+      formPhotos.push(ok ? { t:src.t, fid } : { t:src.t });
       appendPhotoItem(formPhotos.length-1);
     }
     e.target.value="";
@@ -1151,6 +1187,16 @@ async function clearAll(){
   DB={fabric:[],pattern:[],accessory:[],tool:[]};
   save(); render(); toast("已清空");
 }
+async function refreshStorageNote(){
+  const el=document.getElementById("storageNote"); if(!el) return;
+  const r=await storageReport();
+  el.textContent=`本机已占用 ${fmtBytes(r.usage)}${r.quota?` / 上限 ${fmtBytes(r.quota)}`:""}，图片与附件共 ${r.idbCount} 个缓存`;
+}
+async function cleanOrphans(){
+  const n=await sweepOrphans();
+  await refreshStorageNote();
+  toast(n>0?`已清理 ${n} 个冗余缓存`:"没有需要清理的冗余缓存");
+}
 
 /* ---------- 提示 ---------- */
 let toastTimer;
@@ -1173,7 +1219,7 @@ async function initMigrate(){
         if(typeof p==="string") return p;
         const q=photoPair(p);
         if(q.fid) return {t:q.t,fid:q.fid};
-        if(q.f){ const fid="m"+uid(); const ok=await idbPutF(fid,q.f); if(ok){changed=true; return {t:q.t,fid};} return {t:q.t,f:q.f}; }
+        if(q.f){ const fid="m"+uid(); const ok=await idbPutF(fid,q.f); if(ok){changed=true; return {t:q.t,fid};} return {t:q.t}; }
         return {t:q.t,fid:""};
       }));
     }
@@ -1183,7 +1229,7 @@ async function initMigrate(){
 
 /* ---------- 启动 ---------- */
 document.querySelectorAll("[data-ic]").forEach(el=>el.innerHTML=ic(el.dataset.ic));
-initMigrate().then(()=>render());
+initMigrate().then(()=>sweepOrphans()).then(()=>render());
 </script>
 </body>
 </html>
