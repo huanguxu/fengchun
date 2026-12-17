@@ -834,19 +834,18 @@ function photoPair(p){
   if(typeof p==="string"||p==null) return {t:p||"", f:p||"", fid:""};
   return {t:p.t||"", f:p.f||"", fid:p.fid||""};
 }
-/* 入库规整：纯字符串原样；缩略+高清配对存入 IDB，localStorage 只留 fid 引用 */
+/* 入库规整：纯字符串原样；缩略图 t 随记录保存以便立即显示，高清 f 存 IDB */
 async function normalizePhotoForStore(p){
   if(typeof p==="string") return p;
   const q=photoPair(p);
   if(q.fid){
-    // 旧记录：把 t/f 补进 IDB 配对后，本地只留 fid
     const pair=await idbGetF(q.fid);
     const t=q.t||(pair&&pair.t)||""; const f=q.f||(pair&&pair.f)||"";
     if(t||f) await idbPutF(q.fid,{t,f});
-    return {fid:q.fid};
+    return {t, fid:q.fid};
   }
-  if(q.f){ const fid="m"+uid(); const ok=await idbPutF(fid,{t:q.t,f:q.f}); return ok?{fid}:{t:q.t}; }
-  return {fid:""};
+  if(q.f){ const fid="m"+uid(); const ok=await idbPutF(fid,{t:q.t,f:q.f}); return ok?{t:q.t,fid}:{t:q.t}; }
+  return {t:q.t,fid:""};
 }
 function compressImage(file){
   return new Promise(resolve=>{
@@ -876,7 +875,7 @@ async function bindPhotoInput(){
       const src=await compressImage(file);
       const fid="m"+uid();
       const ok=await idbPutF(fid,{t:src.t,f:src.f});
-      formPhotos.push(ok ? { fid } : { t:src.t });
+      formPhotos.push(ok ? { t:src.t, fid } : { t:src.t });
       appendPhotoItem(formPhotos.length-1);
     }
     e.target.value="";
