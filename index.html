@@ -545,6 +545,18 @@ function card(r, icon, lines, tags, opsHtml){
 function opsHtml(type,id){
   return `<button onclick="openForm('${type}','${id}')">编辑</button><button class="del" onclick="delRec('${type}','${id}')">删除</button>`;
 }
+const nameCollator = new Intl.Collator("zh-Hans-CN", {numeric:true, sensitivity:"base", usage:"sort"});
+/* 文本自然排序：空值靠后，数字开头优先，随后按字母/拼音与数字自然顺序（2 在 10 前） */
+function naturalTextCompare(a,b){
+  const sa=String(a??"").trim(), sb=String(b??"").trim();
+  if(!sa && !sb) return 0;
+  if(!sa) return 1;
+  if(!sb) return -1;
+  const da=/^\d/.test(sa)?0:1;
+  const db=/^\d/.test(sb)?0:1;
+  if(da!==db) return da-db;
+  return nameCollator.compare(sa,sb);
+}
 function filtered(arr){
   let a = arr.filter(r=>{
     if(!kw) return true;
@@ -554,7 +566,12 @@ function filtered(arr){
   if(listFilter && listFilter.includes(":")){ const [k,v]=listFilter.split(": "); if(v) a=a.filter(r=>r[k]===v); }
   a=[...a].sort((x,y)=>{
     const tx=dateKey(x), ty=dateKey(y);
-    return sortAsc ? tx-ty : ty-tx;
+    if(tx!==ty) return sortAsc ? tx-ty : ty-tx;
+    const byAuthor=naturalTextCompare(x.maker,y.maker);
+    if(byAuthor) return byAuthor;
+    const byName=naturalTextCompare(x.name,y.name);
+    if(byName) return byName;
+    return String(x.id||"").localeCompare(String(y.id||""));
   });
   return a;
 }
@@ -1373,7 +1390,12 @@ function loadFsMeta(){
 }
 let fsMeta=loadFsMeta();
 function saveFsMeta(){ try{ localStorage.setItem(FS_META_KEY, JSON.stringify(fsMeta)); }catch(e){} }
-function fsSupported(){ return typeof window.showDirectoryPicker==="function"; }
+function fsSupported(){
+  return window.isSecureContext !== false
+    && typeof window.showDirectoryPicker==="function"
+    && typeof FileSystemFileHandle!=="undefined"
+    && typeof FileSystemFileHandle.prototype.createWritable==="function";
+}
 async function saveFsHandle(h){
   fsDirHandle=h||null;
   fsMeta.dirName=(h&&h.name)||"";
@@ -1528,9 +1550,10 @@ async function runFolderBackup(manual){
     return true;
   }catch(e){
     fsMeta.lastError=(e&&e.message)||"写入失败";
+    fsMeta.needsAuth = !!(e && (e.name==="NotAllowedError" || e.name==="SecurityError"));
     saveFsMeta();
     if(current==="more") refreshStorageNote();
-    if(manual) toast("文件夹写入失败，请改用 JSON 导出");
+    if(manual) showFolderUnavailableDialog(e);
     return false;
   }finally{ folderBusy=false; }
 }
@@ -1540,9 +1563,14 @@ function scheduleFolderSync(){
   folderTimer=setTimeout(()=>runFolderBackup(false),5000);
 }
 async function pickFolderAndBackup(){
-  if(!fsSupported()){ toast("当前浏览器不支持选择文件夹，请用 JSON 导出"); return; }
+  if(!fsSupported()){ showFolderUnavailableDialog({name:"NotSupportedError",message:"当前浏览器不支持文件夹直写，请使用 JSON 导出或 Chrome/Edge"}); return; }
   let handle;
-  try{ handle=await window.showDirectoryPicker({mode:"readwrite"}); }catch(e){ return; }
+  try{ handle=await window.showDirectoryPicker({mode:"readwrite"}); }
+  catch(e){
+    if(e && (e.name==="AbortError" || e.code===20)) return; // 用户主动取消选择
+    showFolderUnavailableDialog(e);
+    return;
+  }
   await saveFsHandle(handle);
   fsMeta.auto=true; fsMeta.needsAuth=false; saveFsMeta();
   if(current==="more") refreshStorageNote();
@@ -1550,7 +1578,7 @@ async function pickFolderAndBackup(){
 }
 /* 主入口：已选过文件夹时只申请浏览器权限，不重复弹文件夹选择器；授权彻底失效时才重选 */
 async function folderPrimaryAction(){
-  if(!fsSupported()){ toast("当前浏览器不支持选择文件夹，请用 JSON 导出"); return; }
+  if(!fsSupported()){ showFolderUnavailableDialog({name:"NotSupportedError",message:"当前浏览器不支持文件夹直写，请使用 JSON 导出或 Chrome/Edge"}); return; }
   if(!fsDirHandle){ await pickFolderAndBackup(); return; }
   folderAuthSkipped=false;
   const ok=await ensureFolderPermission(true);
@@ -1699,7 +1727,41 @@ let toastTimer;
 function toast(msg){
   const t=document.createElement("div"); t.className="toast"; t.textContent=msg;
   document.body.appendChild(t); clearTimeout(toastTimer);
-  toastTimer=setTimeout(()=>t.remove(),1800);
+  toastTimer=setTimeout(()=>t.remove(),2600);
+}
+/* 内置浏览器拦截目录选择器时，不能静默无反应；给出原因和可用兜底 */
+function showFolderUnavailableDialog(detail){
+  const root=document.getElementById("modalRoot");
+  if(!root){ toast("当前浏览器无法打开本地文件夹，请改用 JSON 备份"); return; }
+  const inFrame=(()=>{ try{ return window.self!==window.top; }catch(e){ return true; } })();
+  const reason = detail && (detail.name||detail.message)
+    ? `${detail.name||"Error"}：${String(detail.message||"").slice(0,160)}`
+    : "浏览器未允许网页选择或写入本地文件夹。";
+  root.innerHTML=`
+    <div class="mask center" onclick="if(event.target===this)closeFolderDialog()">
+      <div class="dlg">
+        <div class="dlg-title">无法连接本地文件夹</div>
+        <div class="dlg-body">
+          当前内置浏览器可能限制了文件夹选择/写入。请用电脑 Chrome 或 Edge 打开在线版后再试；现在也可以先导出 JSON 备份。
+          <div style="margin-top:8px;font-size:12px;opacity:.65;word-break:break-all">${esc(reason)}</div>
+          ${inFrame?`<div style="margin-top:6px;font-size:12px;opacity:.65">检测到页面可能运行在内嵌框架中，外部浏览器通常权限更完整。</div>`:""}
+        </div>
+        <div class="dlg-actions">
+          <button class="dlg-cancel" onclick="copyCurrentUrl()">复制网址</button>
+          <button class="dlg-cancel" onclick="closeFolderDialog()">关闭</button>
+          <button class="dlg-ok" onclick="closeFolderDialog();exportJSON()">导出 JSON</button>
+        </div>
+      </div>
+    </div>`;
+}
+function closeFolderDialog(){ const root=document.getElementById("modalRoot"); if(root) root.innerHTML=""; }
+async function copyCurrentUrl(){
+  try{
+    await navigator.clipboard.writeText(location.href);
+    toast("网址已复制，请用 Chrome/Edge 打开");
+  }catch(e){
+    window.prompt("请手动复制网址：", location.href);
+  }
 }
 
 /* ---------- 事件绑定占位 ---------- */
