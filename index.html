@@ -200,6 +200,8 @@
   .chip.on{ background:var(--pri); color:#fff8f2; border-color:var(--pri-deep); }
   .chip-del{ position:absolute; top:-5px; right:-5px; width:17px; height:17px; background:var(--pri-soft); border:1px solid var(--line); border-radius:50%; color:var(--pri-deep); font-size:11px; line-height:15px; text-align:center; padding:0; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
   .chip-del:active{ color:var(--danger); opacity:1; }
+  .chips[data-tag-kind] .chip{ user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; touch-action:manipulation; transition:transform .12s ease, opacity .12s ease; }
+  .chips[data-tag-kind] .chip.lp-pressing{ transform:scale(.94); opacity:.78; }
   .tag-new{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; }
   .tag-new input{ flex:1; min-width:130px; background:#f7ece5; border:1px solid rgba(201,168,106,.22); border-radius:18px; padding:6px 12px; outline:none; font-size:13px; color:var(--txt); }
   .tag-new button{ white-space:nowrap; background:var(--pri-soft); color:var(--pri-deep); border:none; padding:6px 13px; border-radius:18px; font-size:12.5px; cursor:pointer; }
@@ -333,28 +335,43 @@ document.addEventListener("pointerdown", ()=>ensurePersistent(), {once:true});
 /* JSON / 文件夹备份时间等轻量状态（不含照片本体） */
 const BACKUP_META_KEY="sewing-backup-meta-v1";
 function loadBackupMeta(){
-  try{ return Object.assign({lastJsonAt:0,lastFolderAt:0,lastSaveAt:0}, JSON.parse(localStorage.getItem(BACKUP_META_KEY))||{}); }
-  catch(e){ return {lastJsonAt:0,lastFolderAt:0,lastSaveAt:0}; }
+  try{ return Object.assign({lastJsonAt:0,lastFolderAt:0,lastPackageAt:0,lastSaveAt:0}, JSON.parse(localStorage.getItem(BACKUP_META_KEY))||{}); }
+  catch(e){ return {lastJsonAt:0,lastFolderAt:0,lastPackageAt:0,lastSaveAt:0}; }
 }
 let backupMeta=loadBackupMeta();
 function saveBackupMeta(){ try{ localStorage.setItem(BACKUP_META_KEY, JSON.stringify(backupMeta)); }catch(e){} }
 function markJsonExported(){ backupMeta.lastJsonAt=Date.now(); saveBackupMeta(); }
 function markFolderBackup(){ backupMeta.lastFolderAt=Date.now(); saveBackupMeta(); }
+function markPackageExported(){ backupMeta.lastPackageAt=Date.now(); saveBackupMeta(); }
 function markRecordSaved(){ backupMeta.lastSaveAt=Date.now(); saveBackupMeta(); }
 
 /* ---------- 自定义款式标签记忆 ---------- */
 const STYLE_KEY = "sewing-custom-styles-v1";
+const HIDDEN_STYLE_KEY = "sewing-hidden-styles-v1";
 function loadStyles(){ try{ return JSON.parse(localStorage.getItem(STYLE_KEY))||[]; }catch(e){ return []; } }
+function loadHiddenStyles(){ try{ return JSON.parse(localStorage.getItem(HIDDEN_STYLE_KEY))||[]; }catch(e){ return []; } }
 let CUSTOM_STYLES = loadStyles();
-function saveStyles(){ localStorage.setItem(STYLE_KEY, JSON.stringify(CUSTOM_STYLES)); idbKVPut("state", JSON.stringify(snapshotState())); }
-function allStyles(){ return [...new Set([...PATT_STYLES, ...CUSTOM_STYLES])]; }
+let HIDDEN_STYLES = loadHiddenStyles();
+function saveStyles(){
+  localStorage.setItem(STYLE_KEY, JSON.stringify(CUSTOM_STYLES));
+  localStorage.setItem(HIDDEN_STYLE_KEY, JSON.stringify(HIDDEN_STYLES));
+  idbKVPut("state", JSON.stringify(snapshotState()));
+}
+function allStyles(){ return [...new Set([...PATT_STYLES, ...CUSTOM_STYLES])].filter(v=>!HIDDEN_STYLES.includes(v)); }
 
 /* ---------- 自定义尺码标签记忆 ---------- */
 const SIZE_KEY = "sewing-custom-sizes-v1";
+const HIDDEN_SIZE_KEY = "sewing-hidden-sizes-v1";
 function loadSizes(){ try{ return JSON.parse(localStorage.getItem(SIZE_KEY))||[]; }catch(e){ return []; } }
+function loadHiddenSizes(){ try{ return JSON.parse(localStorage.getItem(HIDDEN_SIZE_KEY))||[]; }catch(e){ return []; } }
 let CUSTOM_SIZES = loadSizes();
-function saveSizes(){ localStorage.setItem(SIZE_KEY, JSON.stringify(CUSTOM_SIZES)); idbKVPut("state", JSON.stringify(snapshotState())); }
-function allSizes(){ return [...new Set([...SIZES, ...CUSTOM_SIZES])]; }
+let HIDDEN_SIZES = loadHiddenSizes();
+function saveSizes(){
+  localStorage.setItem(SIZE_KEY, JSON.stringify(CUSTOM_SIZES));
+  localStorage.setItem(HIDDEN_SIZE_KEY, JSON.stringify(HIDDEN_SIZES));
+  idbKVPut("state", JSON.stringify(snapshotState()));
+}
+function allSizes(){ return [...new Set([...SIZES, ...CUSTOM_SIZES])].filter(v=>!HIDDEN_SIZES.includes(v)); }
 
 /* ---------- 常用渠道 / 时间记忆（标签型，可点选可添加） ---------- */
 function memoStore(key){
@@ -648,9 +665,10 @@ function viewMore(){
     <div class="section-title">数据管理</div>
     <div class="section-note" id="storageNote">数据只保存在本机浏览器，建议定期导出备份</div>
     <div class="menu">
-      <div class="mi" id="folderBackupRow" onclick="folderPrimaryAction()"><span class="ic">${ic('export')}</span><span class="tx" id="folderBackupTx">备份到本地文件夹</span><span class="arrow">›</span></div>
+      <div class="mi" id="folderBackupRow" onclick="backupPrimaryAction()"><span class="ic">${ic('export')}</span><span class="tx" id="folderBackupTx">备份到本地文件夹</span><span class="arrow">›</span></div>
       <div class="mi hidden" id="folderAutoRow" onclick="toggleFolderAuto()"><span class="ic">${ic('export')}</span><span class="tx" id="folderAutoTx">保存后自动同步</span><span class="arrow">›</span></div>
-      <div class="mi" id="folderRestoreRow" onclick="restoreFromFolder()"><span class="ic">${ic('import')}</span><span class="tx">从本地文件夹恢复</span><span class="arrow">›</span></div>
+      <div class="mi" id="folderRestoreRow" onclick="restorePrimaryAction()"><span class="ic">${ic('import')}</span><span class="tx" id="folderRestoreTx">从本地文件夹恢复</span><span class="arrow">›</span></div>
+      <div class="mi hidden" id="restoreTagsRow" onclick="restoreHiddenTags()"><span class="ic">${ic('import')}</span><span class="tx" id="restoreTagsTx">恢复已隐藏的尺码/款式</span><span class="arrow">›</span></div>
       <div class="mi" onclick="exportJSON()"><span class="ic">${ic('export')}</span><span class="tx">导出 JSON 备份</span><span class="arrow">›</span></div>
       <div class="mi" onclick="importJSON()"><span class="ic">${ic('import')}</span><span class="tx">导入 JSON 备份</span><span class="arrow">›</span></div>
       <div class="mi" onclick="cleanOrphans()"><span class="ic">${ic('trash')}</span><span class="tx">清理冗余缓存</span><span class="arrow">›</span></div>
@@ -738,12 +756,12 @@ function openForm(type,id){
     if(f.type==="tags"){
       const allTags=[...new Set([...allStyles(), ...(v?[String(v)]:[])])];
       const chips = allTags.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
-      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewTag('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
+      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewTag('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}" data-tag-kind="style">${chips}</div></div>`;
     }
     if(f.type==="tagsize"){
       const allSizes2=[...new Set([...allSizes(), ...(v?[String(v)]:[])])];
       const chips = allSizes2.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
-      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewSize()"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
+      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewSize()"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}" data-tag-kind="size">${chips}</div></div>`;
     }
     if(f.type==="memo"){
       const st=MEMO[f.key];
@@ -776,6 +794,7 @@ function openForm(type,id){
       if(e.target.closest(".chip-del")) return;
       c.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); ch.classList.add("on");
     });
+    bindTagLongPress(c);
   });
   // 备注框按内容自适应高度
   document.querySelectorAll('textarea[data-k]').forEach(ta=>{
@@ -903,7 +922,7 @@ async function idbKVPut(k,v){
 }
 /* 把当前内存中的记录与自定义标签打包为一份快照 */
 function snapshotState(){
-  return { db:DB, styles:CUSTOM_STYLES, sizes:CUSTOM_SIZES,
+  return { db:DB, styles:CUSTOM_STYLES, sizes:CUSTOM_SIZES, hiddenStyles:HIDDEN_STYLES, hiddenSizes:HIDDEN_SIZES,
     memos:{channel:MEMO.channel.list,date:MEMO.date.list,width:MEMO.width.list,fabricCat:MEMO.fabricCat.list,accessoryCat:MEMO.accessoryCat.list,toolCat:MEMO.toolCat.list,maker:MEMO.maker.list} };
 }
 function applyState(s){
@@ -911,6 +930,14 @@ function applyState(s){
   if(s.db) DB=s.db;
   if(Array.isArray(s.styles)) CUSTOM_STYLES=s.styles;
   if(Array.isArray(s.sizes)) CUSTOM_SIZES=s.sizes;
+  if(Array.isArray(s.hiddenStyles)) HIDDEN_STYLES=s.hiddenStyles;
+  if(Array.isArray(s.hiddenSizes)) HIDDEN_SIZES=s.hiddenSizes;
+  try{
+    localStorage.setItem(STYLE_KEY,JSON.stringify(CUSTOM_STYLES));
+    localStorage.setItem(SIZE_KEY,JSON.stringify(CUSTOM_SIZES));
+    localStorage.setItem(HIDDEN_STYLE_KEY,JSON.stringify(HIDDEN_STYLES));
+    localStorage.setItem(HIDDEN_SIZE_KEY,JSON.stringify(HIDDEN_SIZES));
+  }catch(e){}
   if(s.memos){ const m=s.memos;
     if(Array.isArray(m.channel)) MEMO.channel.list=m.channel;
     if(Array.isArray(m.date)) MEMO.date.list=m.date;
@@ -1175,6 +1202,108 @@ function addChipTo(box,val,memoKey,fieldKey){
     box.appendChild(chip);
   } else chip.classList.add("on");
 }
+/* 尺码/款式长按删除：自定义标签直接删除，内置标签隐藏，历史记录不批量改动 */
+let tagPressTimer=null, tagPressStart=null, tagLongFired=false;
+function clearTagPress(){
+  clearTimeout(tagPressTimer);
+  tagPressTimer=null;
+  document.querySelectorAll(".chip.lp-pressing").forEach(el=>el.classList.remove("lp-pressing"));
+}
+function bindTagLongPress(box){
+  if(!box || box.dataset.lpBound==="1" || !box.dataset.tagKind) return;
+  box.dataset.lpBound="1";
+  box.addEventListener("pointerdown",e=>{
+    const chip=e.target.closest(".chip");
+    if(!chip) return;
+    clearTagPress();
+    tagLongFired=false;
+    tagPressStart={x:e.clientX,y:e.clientY};
+    chip.classList.add("lp-pressing");
+    tagPressTimer=setTimeout(()=>{
+      tagLongFired=true;
+      chip.classList.remove("lp-pressing");
+      if(navigator.vibrate) navigator.vibrate(18);
+      openTagDeleteDialog(box.dataset.tagKind,chip.dataset.v);
+    },520);
+  });
+  box.addEventListener("pointerup",clearTagPress);
+  box.addEventListener("pointercancel",clearTagPress);
+  box.addEventListener("pointerleave",clearTagPress);
+  box.addEventListener("pointermove",e=>{
+    if(!tagPressStart) return;
+    if(Math.abs(e.clientX-tagPressStart.x)>10 || Math.abs(e.clientY-tagPressStart.y)>10) clearTagPress();
+  });
+  box.addEventListener("contextmenu",e=>{
+    const chip=e.target.closest(".chip");
+    if(!chip) return;
+    e.preventDefault();
+    clearTagPress();
+    openTagDeleteDialog(box.dataset.tagKind,chip.dataset.v);
+  });
+  box.addEventListener("click",e=>{
+    if(tagLongFired){
+      e.stopPropagation();
+      e.preventDefault();
+      tagLongFired=false;
+    }
+  },true);
+}
+function openTagDeleteDialog(kind,value){
+  if(!value) return;
+  document.querySelectorAll(".tag-delete-mask").forEach(n=>n.remove());
+  const isStyle=kind==="style";
+  const label=isStyle?"款式":"尺码";
+  const custom=isStyle?CUSTOM_STYLES.includes(value):CUSTOM_SIZES.includes(value);
+  const builtin=isStyle?PATT_STYLES.includes(value):SIZES.includes(value);
+  const desc=custom
+    ? `确定删除自定义${label}「${esc(value)}」吗？已有记录不会被修改。`
+    : builtin
+      ? `确定隐藏内置${label}「${esc(value)}」吗？之后可在收纳页恢复；已有记录不会被修改。`
+      : `移除当前${label}「${esc(value)}」吗？若这是当前记录已保存的值，保存后会清空；其他历史记录不变。`;
+  const root=document.createElement("div");
+  root.className="mask center tag-delete-mask";
+  root.innerHTML=`
+    <div class="dlg">
+      <div class="dlg-title">删除${label}标签</div>
+      <div class="dlg-body">${desc}</div>
+      <div class="dlg-actions">
+        <button class="dlg-cancel tag-cancel" type="button">取消</button>
+        <button class="dlg-ok tag-ok" type="button">删除</button>
+      </div>
+    </div>`;
+  document.body.appendChild(root);
+  const close=()=>root.remove();
+  root.addEventListener("click",e=>{ if(e.target===root) close(); });
+  root.querySelector(".tag-cancel").onclick=close;
+  root.querySelector(".tag-ok").onclick=()=>{ deleteTagOption(kind,value); close(); };
+}
+function deleteTagOption(kind,value){
+  if(kind==="style"){
+    const i=CUSTOM_STYLES.indexOf(value);
+    if(i>=0){ CUSTOM_STYLES.splice(i,1); saveStyles(); }
+    else if(PATT_STYLES.includes(value) && !HIDDEN_STYLES.includes(value)){
+      HIDDEN_STYLES.push(value); saveStyles();
+    }
+  }else{
+    const i=CUSTOM_SIZES.indexOf(value);
+    if(i>=0){ CUSTOM_SIZES.splice(i,1); saveSizes(); }
+    else if(SIZES.includes(value) && !HIDDEN_SIZES.includes(value)){
+      HIDDEN_SIZES.push(value); saveSizes();
+    }
+  }
+  document.querySelectorAll(`.chips[data-tag-kind="${kind}"] .chip`).forEach(ch=>{
+    if(ch.dataset.v===value) ch.remove();
+  });
+  toast("标签已删除");
+}
+function restoreHiddenTags(){
+  if(!HIDDEN_STYLES.length && !HIDDEN_SIZES.length) return;
+  if(!confirm("恢复所有被隐藏的内置尺码和款式？")) return;
+  HIDDEN_STYLES=[]; HIDDEN_SIZES=[];
+  saveStyles(); saveSizes();
+  if(current==="more") refreshStorageNote();
+  toast("已恢复内置标签");
+}
 function openNewTag(key){
   promptInput({title:"新建款式",placeholder:"输入款式名称",onOk:v=>{
     if(!CUSTOM_STYLES.includes(v)){ CUSTOM_STYLES.push(v); saveStyles(); }
@@ -1216,7 +1345,7 @@ async function saveForm(){
   const rec = id ? DB[type].find(x=>x.id===id) : { id:uid(), createdAt:new Date().toISOString() };
   cfg.fields.forEach(f=>{
     let el;
-    if(f.type==="chips"||f.type==="tags"||f.type==="tagsize"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:(rec[f.key]??""); return; }
+    if(f.type==="chips"||f.type==="tags"||f.type==="tagsize"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:""; return; }
     if(f.type==="memo"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:(rec[f.key]??""); return; }
     if(f.type==="file"){
       rec.files = formFiles.map(ff=>({...ff}));
@@ -1293,7 +1422,7 @@ async function confirmDel(){
 
 /* ---------- 导入导出 ---------- */
 function backupExtras(){
-  return {_styles:CUSTOM_STYLES, _sizes:CUSTOM_SIZES, _channels:MEMO.channel.list, _dates:MEMO.date.list, _widths:MEMO.width.list, _fabricCats:MEMO.fabricCat.list, _accessoryCats:MEMO.accessoryCat.list, _toolCats:MEMO.toolCat.list, _makers:MEMO.maker.list};
+  return {_styles:CUSTOM_STYLES, _sizes:CUSTOM_SIZES, _hiddenStyles:HIDDEN_STYLES, _hiddenSizes:HIDDEN_SIZES, _channels:MEMO.channel.list, _dates:MEMO.date.list, _widths:MEMO.width.list, _fabricCats:MEMO.fabricCat.list, _accessoryCats:MEMO.accessoryCat.list, _toolCats:MEMO.toolCat.list, _makers:MEMO.maker.list};
 }
 /* JSON 导出：把 IDB 高清读回内嵌 f，形成单文件备份 */
 async function buildBackupObject(){
@@ -1349,8 +1478,11 @@ async function applyBackupData(data){
       }
     }
   }
-  if(Array.isArray(data._styles)){ data._styles.forEach(s=>{ if(!CUSTOM_STYLES.includes(s)) CUSTOM_STYLES.push(s); }); saveStyles(); }
-  if(Array.isArray(data._sizes)){ data._sizes.forEach(s=>{ if(!CUSTOM_SIZES.includes(s)) CUSTOM_SIZES.push(s); }); saveSizes(); }
+  if(Array.isArray(data._styles)){ data._styles.forEach(s=>{ if(!CUSTOM_STYLES.includes(s)) CUSTOM_STYLES.push(s); }); }
+  if(Array.isArray(data._hiddenStyles)){ HIDDEN_STYLES=[...new Set([...HIDDEN_STYLES,...data._hiddenStyles])]; }
+  if(Array.isArray(data._sizes)){ data._sizes.forEach(s=>{ if(!CUSTOM_SIZES.includes(s)) CUSTOM_SIZES.push(s); }); }
+  if(Array.isArray(data._hiddenSizes)){ HIDDEN_SIZES=[...new Set([...HIDDEN_SIZES,...data._hiddenSizes])]; }
+  saveStyles(); saveSizes();
   if(Array.isArray(data._channels)){ data._channels.forEach(s=>{ if(!MEMO.channel.list.includes(s)) MEMO.channel.list.push(s); }); MEMO.channel.save(); }
   if(Array.isArray(data._dates)){ data._dates.forEach(s=>{ if(!MEMO.date.list.includes(s)) MEMO.date.list.push(s); }); MEMO.date.save(); }
   if(Array.isArray(data._widths)){ data._widths.forEach(s=>{ if(!MEMO.width.list.includes(s)) MEMO.width.list.push(s); }); MEMO.width.save(); }
@@ -1378,6 +1510,266 @@ function importJSON(){
     rd.readAsText(f);
   };
   inp.click();
+}
+
+/* ---------- 手机完整备份包（ZIP：记录 JSON + 原图 + PDF/PLT 附件） ---------- */
+function isMobileDevice(){
+  try{
+    if(/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||"")) return true;
+    return !!(window.matchMedia && window.matchMedia("(pointer:coarse)").matches
+      && !window.matchMedia("(hover:hover)").matches);
+  }catch(e){ return false; }
+}
+function useMobilePackage(){ return isMobileDevice() || !fsSupported(); }
+function downloadBlob(blob, filename){
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download=filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+}
+const ZIP_CRC_TABLE=(()=>{
+  const t=new Uint32Array(256);
+  for(let n=0;n<256;n++){
+    let c=n;
+    for(let k=0;k<8;k++) c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);
+    t[n]=c>>>0;
+  }
+  return t;
+})();
+function zipCrc32(u8){
+  let c=0xFFFFFFFF;
+  for(let i=0;i<u8.length;i++) c=ZIP_CRC_TABLE[(c^u8[i])&255]^(c>>>8);
+  return (c^0xFFFFFFFF)>>>0;
+}
+function zipDosDateTime(d){
+  return {
+    time:(((d.getHours()<<11)|(d.getMinutes()<<5)|(Math.floor(d.getSeconds()/2)))&0xffff),
+    date:((((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate())&0xffff)
+  };
+}
+/* 使用 ZIP 仅存储模式（图片/PDF 本身已压缩），避免引入第三方库和二次压缩耗时 */
+async function createZipBlob(entries){
+  const enc=new TextEncoder();
+  const {time,date}=zipDosDateTime(new Date());
+  const localChunks=[];
+  const centralChunks=[];
+  let offset=0, centralSize=0;
+  for(const entry of entries){
+    const nameBytes=enc.encode(entry.name);
+    const data=new Uint8Array(await entry.blob.arrayBuffer());
+    const crc=zipCrc32(data);
+    const local=new ArrayBuffer(30+nameBytes.length);
+    const lv=new DataView(local);
+    lv.setUint32(0,0x04034b50,true);
+    lv.setUint16(4,20,true);
+    lv.setUint16(6,0x0800,true);
+    lv.setUint16(8,0,true);
+    lv.setUint16(10,time,true);
+    lv.setUint16(12,date,true);
+    lv.setUint32(14,crc,true);
+    lv.setUint32(18,data.length,true);
+    lv.setUint32(22,data.length,true);
+    lv.setUint16(26,nameBytes.length,true);
+    lv.setUint16(28,0,true);
+    new Uint8Array(local,30).set(nameBytes);
+    localChunks.push(local,data);
+
+    const central=new ArrayBuffer(46+nameBytes.length);
+    const cv=new DataView(central);
+    cv.setUint32(0,0x02014b50,true);
+    cv.setUint16(4,20,true);
+    cv.setUint16(6,20,true);
+    cv.setUint16(8,0x0800,true);
+    cv.setUint16(10,0,true);
+    cv.setUint16(12,time,true);
+    cv.setUint16(14,date,true);
+    cv.setUint32(16,crc,true);
+    cv.setUint32(20,data.length,true);
+    cv.setUint32(24,data.length,true);
+    cv.setUint16(28,nameBytes.length,true);
+    cv.setUint16(30,0,true);
+    cv.setUint16(32,0,true);
+    cv.setUint16(34,0,true);
+    cv.setUint16(36,0,true);
+    cv.setUint32(38,0,true);
+    cv.setUint32(42,offset,true);
+    new Uint8Array(central,46).set(nameBytes);
+    centralChunks.push(central);
+
+    offset += local.byteLength + data.byteLength;
+    centralSize += central.byteLength;
+    await new Promise(r=>setTimeout(r,0));
+  }
+  const eocd=new ArrayBuffer(22);
+  const ev=new DataView(eocd);
+  ev.setUint32(0,0x06054b50,true);
+  ev.setUint16(4,0,true);
+  ev.setUint16(6,0,true);
+  ev.setUint16(8,entries.length,true);
+  ev.setUint16(10,entries.length,true);
+  ev.setUint32(12,centralSize,true);
+  ev.setUint32(16,offset,true);
+  ev.setUint16(20,0,true);
+  return new Blob([...localChunks,...centralChunks,eocd],{type:"application/zip"});
+}
+async function parseZipBuffer(buffer){
+  const u8=new Uint8Array(buffer), dv=new DataView(buffer);
+  let eocd=-1;
+  const minEocd=Math.max(0,u8.length-65557);
+  for(let i=u8.length-22;i>=minEocd;i--){
+    if(dv.getUint32(i,true)===0x06054b50){ eocd=i; break; }
+  }
+  if(eocd<0) throw new Error("找不到 ZIP 结束标记");
+  const count=dv.getUint16(eocd+10,true);
+  let p=dv.getUint32(eocd+16,true);
+  const dec=new TextDecoder("utf-8");
+  const out=new Map();
+  for(let n=0;n<count;n++){
+    if(dv.getUint32(p,true)!==0x02014b50) throw new Error("ZIP 目录损坏");
+    const method=dv.getUint16(p+10,true);
+    const compSize=dv.getUint32(p+20,true);
+    const nameLen=dv.getUint16(p+28,true);
+    const extraLen=dv.getUint16(p+30,true);
+    const commentLen=dv.getUint16(p+32,true);
+    const localOffset=dv.getUint32(p+42,true);
+    const name=dec.decode(u8.subarray(p+46,p+46+nameLen)).replace(/\\/g,"/").replace(/^\.\//,"");
+    p += 46+nameLen+extraLen+commentLen;
+
+    if(dv.getUint32(localOffset,true)!==0x04034b50) continue;
+    const lNameLen=dv.getUint16(localOffset+26,true);
+    const lExtraLen=dv.getUint16(localOffset+28,true);
+    const start=localOffset+30+lNameLen+lExtraLen;
+    let bytes;
+    if(method===0){
+      bytes=u8.slice(start,start+compSize);
+    }else if(method===8 && window.DecompressionStream){
+      const stream=new Blob([u8.slice(start,start+compSize)]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      bytes=new Uint8Array(await new Response(stream).arrayBuffer());
+    }else{
+      continue;
+    }
+    if(name && !name.endsWith("/")) out.set(name,new Blob([bytes],{type:"application/octet-stream"}));
+  }
+  return out;
+}
+let mobileZipBusy=false;
+async function exportMobileZip(){
+  if(mobileZipBusy){ toast("正在打包，请稍候"); return; }
+  const recordCount=["fabric","pattern","accessory","tool"].reduce((n,k)=>n+(DB[k]||[]).length,0);
+  if(!recordCount && !confirm("当前没有业务记录，仍要导出备份包吗？")) return;
+  mobileZipBusy=true;
+  toast("正在打包原图和附件…");
+  try{
+    const {refs}=collectMediaRefs();
+    const manifest={version:1, updatedAt:new Date().toISOString(), files:{}};
+    const files=new Map();
+    let count=0, bytes=0, i=0;
+    for(const [fid,meta] of refs){
+      const val=await idbGetF(fid);
+      let blob=null;
+      if(meta.kind==="photo"){
+        const src=val && typeof val==="object" ? (val.f||val.t) : "";
+        if(src) blob=dataURLToBlob(src);
+      }else if(val instanceof ArrayBuffer){
+        blob=new Blob([val],{type:meta.type||"application/octet-stream"});
+      }else if(val instanceof Blob){
+        blob=val;
+      }
+      if(blob){
+        const path=mediaPath(fid,meta,val);
+        files.set(path,blob);
+        manifest.files[fid]={path,kind:meta.kind,name:meta.name||"",type:meta.type||blob.type||"",size:blob.size};
+        count++; bytes+=blob.size;
+      }
+      if((++i)%8===0){ toast(`正在打包媒体 ${count}…`); await new Promise(r=>setTimeout(r,0)); }
+    }
+    const json=JSON.stringify(buildSlimBackupObject(),null,2);
+    const jsonBlob=new Blob([json],{type:"application/json"});
+    files.set("data/latest.json",jsonBlob);
+    files.set(`data/snapshots/${today()}.json`,jsonBlob);
+    files.set("media-manifest.json",new Blob([JSON.stringify(manifest,null,2)],{type:"application/json"}));
+    const entries=[...files.entries()].map(([name,blob])=>({name,blob}));
+    const zip=await createZipBlob(entries);
+    downloadBlob(zip,`sewing-full-backup-${today()}.zip`);
+    markPackageExported();
+    if(current==="more") refreshStorageNote();
+    toast(`完整备份包已导出：${count} 个媒体文件`);
+  }catch(e){
+    showFolderUnavailableDialog(e);
+  }finally{
+    mobileZipBusy=false;
+  }
+}
+async function restoreMobileZipFile(file){
+  toast("正在读取备份包…");
+  const zipFiles=await parseZipBuffer(await file.arrayBuffer());
+  let dataBlob=zipFiles.get("data/latest.json");
+  if(!dataBlob){
+    const dataPaths=[...zipFiles.keys()].filter(n=>n.startsWith("data/")&&n.endsWith(".json")).sort();
+    if(dataPaths.length) dataBlob=zipFiles.get(dataPaths[dataPaths.length-1]);
+  }
+  if(!dataBlob) throw new Error("缺少 data/latest.json");
+  const data=JSON.parse(await dataBlob.text());
+  if(!confirm("从备份包恢复记录、原图和附件？相同 ID 会覆盖，其余记录保留。")) return false;
+  let manifest={files:{}};
+  const manifestBlob=zipFiles.get("media-manifest.json");
+  if(manifestBlob){
+    try{ manifest=JSON.parse(await manifestBlob.text()); }catch(err){}
+  }
+  const thumbMap={};
+  for(const k of ["fabric","pattern","accessory","tool"]){
+    for(const r of data[k]||[]){
+      for(const p of r.photos||[]){
+        const q=photoPair(p);
+        if(q.fid&&q.t) thumbMap[q.fid]=q.t;
+      }
+    }
+  }
+  let mediaCount=0;
+  for(const [fid,m] of Object.entries(manifest.files||{})){
+    try{
+      let blob=zipFiles.get(m.path);
+      if(!blob) continue;
+      if(m.type && (!blob.type || blob.type==="application/octet-stream")){
+        blob=new Blob([blob],{type:m.type});
+      }
+      if(m.kind==="photo"){
+        const url=await blobToDataURL(blob);
+        await idbPutF(fid,{t:thumbMap[fid]||"",f:url});
+      }else{
+        await idbPutF(fid,await blob.arrayBuffer());
+      }
+      mediaCount++;
+    }catch(err){}
+  }
+  await applyBackupData(data);
+  if(current==="more") refreshStorageNote();
+  toast(`恢复成功${mediaCount?`：${mediaCount} 个媒体文件`:""}`);
+  return true;
+}
+function importMobileZip(){
+  const inp=document.createElement("input");
+  inp.type="file";
+  inp.accept=".zip,application/zip,application/x-zip-compressed";
+  inp.onchange=e=>{
+    const file=e.target.files&&e.target.files[0];
+    if(!file) return;
+    restoreMobileZipFile(file).catch(err=>{
+      showFolderUnavailableDialog({name:"BackupZipError",message:(err&&err.message)||"备份包无法读取"});
+    });
+  };
+  inp.click();
+}
+function backupPrimaryAction(){
+  if(useMobilePackage()) return exportMobileZip();
+  return folderPrimaryAction();
+}
+function restorePrimaryAction(){
+  if(useMobilePackage()) return importMobileZip();
+  return restoreFromFolder();
 }
 
 /* ---------- 本地文件夹自动备份（File System Access API，可选） ---------- */
@@ -1612,7 +2004,12 @@ async function restoreFromFolder(){
   if(!fsSupported()){ toast("当前浏览器不支持读取文件夹，请用 JSON 导入"); return; }
   let handle=fsDirHandle;
   if(!handle || !(await ensureFolderPermission(true))){
-    try{ handle=await window.showDirectoryPicker({mode:"readwrite"}); }catch(e){ return; }
+    try{ handle=await window.showDirectoryPicker({mode:"readwrite"}); }
+    catch(e){
+      if(e && (e.name==="AbortError" || e.code===20)) return;
+      showFolderUnavailableDialog(e);
+      return;
+    }
     await saveFsHandle(handle);
   }
   let data;
@@ -1662,7 +2059,7 @@ async function clearAll(){
   // 清空记录持久化库
   try{ const sdb=await openStateDb(); await new Promise(res=>{ const tx=sdb.transaction("kv","readwrite"); tx.objectStore("kv").clear(); tx.oncomplete=res; tx.onerror=res; }); }catch(e){}
   DB={fabric:[],pattern:[],accessory:[],tool:[]};
-  CUSTOM_STYLES=[]; CUSTOM_SIZES=[];
+  CUSTOM_STYLES=[]; CUSTOM_SIZES=[]; HIDDEN_STYLES=[]; HIDDEN_SIZES=[];
   MEMO.channel.list=[]; MEMO.date.list=[]; MEMO.width.list=[]; MEMO.fabricCat.list=[]; MEMO.maker.list=[];
   for(const k in localStorage){ try{ localStorage.removeItem(k); }catch(e){} }
   await save(); render(); toast("已清空");
@@ -1686,34 +2083,48 @@ async function refreshStorageNote(){
     else if(fsMeta.auto) fsMeta.needsAuth=true;
   }
   const recordCount=["fabric","pattern","accessory","tool"].reduce((n,k)=>n+(DB[k]||[]).length,0);
-  const lastBackup=Math.max(backupMeta.lastJsonAt||0,backupMeta.lastFolderAt||0,fsMeta.lastAt||0);
+  const lastBackup=Math.max(backupMeta.lastJsonAt||0,backupMeta.lastFolderAt||0,backupMeta.lastPackageAt||0,fsMeta.lastAt||0);
   const backupText=recordCount
     ? (lastBackup ? `${backupAgeText(lastBackup)}；` : "还没有备份，建议先导出 JSON 或连接本地文件夹；")
     : "";
-  const folderText=fsSupported()
-    ? (fsDirHandle
+  const packageMode=useMobilePackage();
+  const folderText=packageMode
+    ? "手机端可导出完整 ZIP 备份包（含原图和 PDF/PLT 附件），并在同一入口从 ZIP 恢复；建议把备份包保存到手机文件、网盘或微信文件传输助手；"
+    : (fsDirHandle
         ? (fsMeta.auto && fsMeta.needsAuth
             ? `本地文件夹「${fsMeta.dirName||"已选择"}」等待浏览器授权；下次保存或点下方“恢复文件夹访问授权”时，在弹窗中选择允许，若出现“每次访问都允许”请选此项；`
             : `本地文件夹「${fsMeta.dirName||"已选择"}」${fsMeta.auto?"自动同步已开":"自动同步未开"}${fsMeta.lastError?`（${fsMeta.lastError}）`:""}；`)
-        : "电脑端可连接本地文件夹，把原图、附件和记录直接存成文件；")
-    : "当前浏览器不支持文件夹直写，请用 JSON 导出，或用电脑 Chrome/Edge 打开本页；";
+        : "电脑端可连接本地文件夹，把原图、附件和记录直接存成文件；");
   const quotaWarn=r.quota && r.usage/r.quota>0.8;
   const overdue=recordCount>0 && (!lastBackup || Date.now()-lastBackup>7*86400000);
   el.style.color=(quotaWarn||overdue) ? "var(--danger)" : "";
   el.textContent=`${backupText}${folderText}原图与附件存浏览器数据库（磁盘存储，不占运行内存）：记录 ${fmtBytes(r.dbBytes)}，媒体 ${r.idbCount} 个，共 ${fmtBytes(r.usage)}${r.quota?` / 上限 ${fmtBytes(r.quota)}`:""}；${persisted?"已申请持久保存":"点击页面或保存记录时申请持久保存"}。手动清理站点数据、卸载或换设备仍会丢失，文件夹/JSON 备份才是独立副本。`;
   const supported=fsSupported();
-  ["folderBackupRow","folderRestoreRow"].forEach(id=>{ const n=document.getElementById(id); if(n) n.classList.toggle("hidden",!supported); });
+  ["folderBackupRow","folderRestoreRow"].forEach(id=>{ const n=document.getElementById(id); if(n) n.classList.remove("hidden"); });
   const backupTx=document.getElementById("folderBackupTx");
   if(backupTx){
-    backupTx.textContent=!fsDirHandle
-      ? "连接文件夹自动备份"
-      : (fsMeta.needsAuth ? "恢复文件夹访问授权" : "立即备份到本地文件夹");
+    backupTx.textContent=packageMode
+      ? "导出完整备份包（含照片附件）"
+      : (!fsDirHandle
+        ? "连接文件夹自动备份"
+        : (fsMeta.needsAuth ? "恢复文件夹访问授权" : "立即备份到本地文件夹"));
+  }
+  const restoreTx=document.getElementById("folderRestoreTx");
+  if(restoreTx){
+    restoreTx.textContent=packageMode ? "导入完整备份包（ZIP）" : "从本地文件夹恢复";
   }
   const autoRow=document.getElementById("folderAutoRow");
   if(autoRow){
-    autoRow.classList.toggle("hidden",!supported||!fsDirHandle);
+    autoRow.classList.toggle("hidden",packageMode||!supported||!fsDirHandle);
     const autoTx=document.getElementById("folderAutoTx");
     if(autoTx) autoTx.textContent=`保存后自动同步：${fsMeta.auto?"已开启":"已关闭"}`;
+  }
+  const restoreTagsRow=document.getElementById("restoreTagsRow");
+  if(restoreTagsRow){
+    const hiddenCount=HIDDEN_STYLES.length+HIDDEN_SIZES.length;
+    restoreTagsRow.classList.toggle("hidden",hiddenCount===0);
+    const restoreTagsTx=document.getElementById("restoreTagsTx");
+    if(restoreTagsTx) restoreTagsTx.textContent=`恢复已隐藏的尺码/款式（${hiddenCount}）`;
   }
 }
 async function cleanOrphans(){
@@ -1742,14 +2153,15 @@ function showFolderUnavailableDialog(detail){
       <div class="dlg">
         <div class="dlg-title">无法连接本地文件夹</div>
         <div class="dlg-body">
-          当前内置浏览器可能限制了文件夹选择/写入。请用电脑 Chrome 或 Edge 打开在线版后再试；现在也可以先导出 JSON 备份。
+          当前浏览器可能限制了文件夹选择/写入。手机端可直接导出完整 ZIP 备份包；电脑端也可用 Chrome 或 Edge 打开在线版连接文件夹。
           <div style="margin-top:8px;font-size:12px;opacity:.65;word-break:break-all">${esc(reason)}</div>
           ${inFrame?`<div style="margin-top:6px;font-size:12px;opacity:.65">检测到页面可能运行在内嵌框架中，外部浏览器通常权限更完整。</div>`:""}
         </div>
-        <div class="dlg-actions">
-          <button class="dlg-cancel" onclick="copyCurrentUrl()">复制网址</button>
-          <button class="dlg-cancel" onclick="closeFolderDialog()">关闭</button>
-          <button class="dlg-ok" onclick="closeFolderDialog();exportJSON()">导出 JSON</button>
+        <div class="dlg-actions" style="flex-wrap:wrap">
+          <button class="dlg-cancel" style="min-width:120px" onclick="copyCurrentUrl()">复制网址</button>
+          <button class="dlg-cancel" style="min-width:120px" onclick="closeFolderDialog()">关闭</button>
+          <button class="dlg-cancel" style="min-width:120px" onclick="closeFolderDialog();exportJSON()">仅 JSON</button>
+          <button class="dlg-ok" style="min-width:140px" onclick="closeFolderDialog();exportMobileZip()">导出完整 ZIP</button>
         </div>
       </div>
     </div>`;
