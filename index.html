@@ -229,11 +229,20 @@
   .menu .mi .arrow{ color:var(--gold); }
   .menu .mi .cnt{ font-size:12.5px; color:var(--sub); }
 
-  .section-title{ font-family:var(--serif); font-size:14px; color:var(--pri-deep); margin:12px 4px 8px; letter-spacing:2px; display:flex; align-items:center; gap:14px; }
+  .section-title{ font-family:var(--serif); font-size:14px; color:var(--pri-deep); margin:12px 4px 8px; letter-spacing:2px; display:flex; align-items:center; gap:7px; }
   .section-title::before,.section-title::after{ content:""; flex:1; height:1px; background:linear-gradient(90deg,transparent,var(--gold-soft),transparent); }
   .section-title .trose{ width:14px; height:14px; flex-shrink:0; }
   .section-title .trose svg{ width:100%; height:100%; fill:var(--gold); stroke:var(--gold); }
-  .section-note{ text-align:center; font-size:12px; color:var(--sub); margin:-6px 4px 12px; letter-spacing:.5px; }
+  .info-btn{ width:18px; height:18px; border-radius:50%; border:1px solid rgba(168,80,80,.35); background:var(--pri-soft); color:var(--pri-deep); font-size:12px; font-weight:800; line-height:1; padding:0; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; letter-spacing:0; flex-shrink:0; }
+  .info-btn.alert{ background:#f6e3e2; border-color:rgba(168,80,80,.65); color:var(--danger); }
+  .storage-usage{ font-size:12px; color:var(--sub); line-height:1.5; margin:-2px 6px 12px; text-align:center; letter-spacing:.2px; }
+  .storage-usage.warn{ color:var(--danger); }
+  .storage-info-dlg{ width:88%; max-width:380px; max-height:76vh; overflow-y:auto; text-align:left; padding:20px 18px 16px; }
+  .storage-info-dlg .dlg-title{ text-align:center; margin-bottom:14px; }
+  .storage-info-body{ font-size:13px; color:var(--txt); line-height:1.7; }
+  .storage-info-body p{ margin:0 0 11px; }
+  .storage-info-body p:last-child{ margin-bottom:0; }
+  .storage-info-body b{ color:var(--pri-deep); font-weight:700; }
   .toast{ position:fixed; top:60px; left:50%; transform:translateX(-50%); background:rgba(74,56,54,.94); color:#fff8f2; padding:10px 18px; border-radius:12px; font-size:13.5px; z-index:99; border:1px solid rgba(201,168,106,.4); }
 </style>
 <script src="https://fastly.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
@@ -662,8 +671,8 @@ function viewMore(){
   return `
     <div class="section-title">分类管理</div>
     <div class="menu">${rows.map(r=>`<div class="mi" onclick="route('${r[0]}')"><span class="ic">${ic(r[1])}</span><span class="tx">${r[2]}</span><span class="cnt">${r[3]}</span><span class="arrow">›</span></div>`).join("")}</div>
-    <div class="section-title">数据管理</div>
-    <div class="section-note" id="storageNote">数据只保存在本机浏览器，建议定期导出备份</div>
+    <div class="section-title"><span>数据管理</span><button class="info-btn" id="storageInfoBtn" type="button" onclick="openStorageInfo()" aria-label="查看数据说明">!</button></div>
+    <div class="storage-usage" id="storageUsage">正在读取本地占用…</div>
     <div class="menu">
       <div class="mi" id="folderBackupRow" onclick="backupPrimaryAction()"><span class="ic">${ic('export')}</span><span class="tx" id="folderBackupTx">备份到本地文件夹</span><span class="arrow">›</span></div>
       <div class="mi hidden" id="folderAutoRow" onclick="toggleFolderAuto()"><span class="ic">${ic('export')}</span><span class="tx" id="folderAutoTx">保存后自动同步</span><span class="arrow">›</span></div>
@@ -981,7 +990,8 @@ function fmtBytes(n){
   n=Number(n)||0;
   if(n<1024) return n+" B";
   if(n<1024*1024) return (n/1024).toFixed(1)+" KB";
-  return (n/1024/1024).toFixed(2)+" MB";
+  if(n<1024*1024*1024) return (n/1024/1024).toFixed(2)+" MB";
+  return (n/1024/1024/1024).toFixed(2)+" GB";
 }
 /* 归一化：兼容纯字符串、旧双图 {t,f}、新结构 {t,fid} */
 function photoPair(p){
@@ -2071,34 +2081,49 @@ function backupAgeText(ts){
   if(d===1) return "昨天已备份";
   return `${d} 天前备份`;
 }
+let storageInfoHtml="";
 async function refreshStorageNote(){
-  const el=document.getElementById("storageNote"); if(!el) return;
+  const usageEl=document.getElementById("storageUsage");
+  const infoBtn=document.getElementById("storageInfoBtn");
   const r=await storageReport();
   let persisted=false;
   try{ persisted=!!(navigator.storage&&await navigator.storage.persisted()); }catch(e){}
-  let folderPerm="";
   if(fsDirHandle){
+    let folderPerm="";
     try{ folderPerm=await fsDirHandle.queryPermission({mode:"readwrite"}); }catch(e){}
     if(folderPerm==="granted") fsMeta.needsAuth=false;
     else if(fsMeta.auto) fsMeta.needsAuth=true;
   }
   const recordCount=["fabric","pattern","accessory","tool"].reduce((n,k)=>n+(DB[k]||[]).length,0);
   const lastBackup=Math.max(backupMeta.lastJsonAt||0,backupMeta.lastFolderAt||0,backupMeta.lastPackageAt||0,fsMeta.lastAt||0);
-  const backupText=recordCount
-    ? (lastBackup ? `${backupAgeText(lastBackup)}；` : "还没有备份，建议先导出 JSON 或连接本地文件夹；")
-    : "";
   const packageMode=useMobilePackage();
+  const quotaWarn=!!(r.quota && r.usage/r.quota>0.8);
+  const overdue=recordCount>0 && (!lastBackup || Date.now()-lastBackup>7*86400000);
+  const folderNeedAuth=!packageMode && !!fsMeta.needsAuth;
+  if(usageEl){
+    usageEl.classList.toggle("warn",quotaWarn);
+    usageEl.textContent=`记录 ${fmtBytes(r.dbBytes)}，媒体 ${r.idbCount} 个，共 ${fmtBytes(r.usage)}${r.quota?` / 上限 ${fmtBytes(r.quota)}`:""}`;
+  }
+  if(infoBtn) infoBtn.classList.toggle("alert",quotaWarn||overdue||folderNeedAuth);
+
+  const backupStatus=recordCount
+    ? (lastBackup ? `${backupAgeText(lastBackup)}。` : "还没有备份，建议定期导出 JSON、完整 ZIP，或在电脑端连接本地文件夹。")
+    : "当前暂无业务记录。";
   const folderText=packageMode
-    ? "手机端可导出完整 ZIP 备份包（含原图和 PDF/PLT 附件），并在同一入口从 ZIP 恢复；建议把备份包保存到手机文件、网盘或微信文件传输助手；"
+    ? "手机端可使用「导出完整备份包」保存原图和 PDF/PLT 附件，并在换设备或清理数据后通过「导入完整备份包」恢复。建议把 ZIP 保存到手机文件、网盘或微信文件传输助手。"
     : (fsDirHandle
         ? (fsMeta.auto && fsMeta.needsAuth
-            ? `本地文件夹「${fsMeta.dirName||"已选择"}」等待浏览器授权；下次保存或点下方“恢复文件夹访问授权”时，在弹窗中选择允许，若出现“每次访问都允许”请选此项；`
-            : `本地文件夹「${fsMeta.dirName||"已选择"}」${fsMeta.auto?"自动同步已开":"自动同步未开"}${fsMeta.lastError?`（${fsMeta.lastError}）`:""}；`)
-        : "电脑端可连接本地文件夹，把原图、附件和记录直接存成文件；");
-  const quotaWarn=r.quota && r.usage/r.quota>0.8;
-  const overdue=recordCount>0 && (!lastBackup || Date.now()-lastBackup>7*86400000);
-  el.style.color=(quotaWarn||overdue) ? "var(--danger)" : "";
-  el.textContent=`${backupText}${folderText}原图与附件存浏览器数据库（磁盘存储，不占运行内存）：记录 ${fmtBytes(r.dbBytes)}，媒体 ${r.idbCount} 个，共 ${fmtBytes(r.usage)}${r.quota?` / 上限 ${fmtBytes(r.quota)}`:""}；${persisted?"已申请持久保存":"点击页面或保存记录时申请持久保存"}。手动清理站点数据、卸载或换设备仍会丢失，文件夹/JSON 备份才是独立副本。`;
+            ? `本地文件夹「${esc(fsMeta.dirName||"已选择")}」等待浏览器授权。下次保存或点下方“恢复文件夹访问授权”时，请在弹窗中选择允许；若出现“每次访问都允许”，建议选择此项。`
+            : `本地文件夹「${esc(fsMeta.dirName||"已选择")}」${fsMeta.auto?"自动同步已开启":"自动同步未开启"}${fsMeta.lastError?`，最近错误：${esc(fsMeta.lastError)}`:""}。`)
+        : "电脑 Chrome/Edge 可连接本地文件夹，把原图、附件和记录直接保存为本地文件，并可开启保存后自动同步。");
+  const quotaText=quotaWarn ? "<p><b>空间提醒：</b>当前浏览器存储用量已超过上限的 80%，建议尽快备份并清理冗余缓存。</p>" : "";
+  storageInfoHtml=`
+    <p><b>备份状态：</b>${esc(backupStatus)}</p>
+    <p><b>备份方式：</b>${folderText}</p>
+    ${quotaText}
+    <p><b>本机存储：</b>原图与附件保存在浏览器数据库中，属于磁盘存储，不占运行内存；${persisted?"当前已申请持久保存。":"点击页面或保存记录时会申请持久保存。"}</p>
+    <p><b>注意：</b>手动清理站点数据、卸载浏览器或更换设备仍可能删除本机数据，JSON、ZIP 或文件夹备份才是独立副本。</p>`;
+
   const supported=fsSupported();
   ["folderBackupRow","folderRestoreRow"].forEach(id=>{ const n=document.getElementById(id); if(n) n.classList.remove("hidden"); });
   const backupTx=document.getElementById("folderBackupTx");
@@ -2126,6 +2151,24 @@ async function refreshStorageNote(){
     const restoreTagsTx=document.getElementById("restoreTagsTx");
     if(restoreTagsTx) restoreTagsTx.textContent=`恢复已隐藏的尺码/款式（${hiddenCount}）`;
   }
+}
+async function openStorageInfo(){
+  if(!storageInfoHtml) await refreshStorageNote();
+  document.querySelectorAll(".storage-info-mask").forEach(n=>n.remove());
+  const root=document.createElement("div");
+  root.className="mask center storage-info-mask";
+  root.innerHTML=`
+    <div class="dlg storage-info-dlg">
+      <div class="dlg-title">数据与备份说明</div>
+      <div class="storage-info-body">${storageInfoHtml}</div>
+      <div class="dlg-actions" style="margin-top:16px">
+        <button class="dlg-ok" type="button">知道了</button>
+      </div>
+    </div>`;
+  document.body.appendChild(root);
+  const close=()=>root.remove();
+  root.addEventListener("click",e=>{ if(e.target===root) close(); });
+  root.querySelector(".dlg-ok").onclick=close;
 }
 async function cleanOrphans(){
   const n=await sweepOrphans();
