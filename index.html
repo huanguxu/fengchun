@@ -327,6 +327,20 @@ async function ensurePersistent(){
     if(!ok) _persistReq=null;
   }catch(e){}
 }
+/* 浏览器通常要求用户手势才允许持久化，第一次点击页面时再申请一次 */
+document.addEventListener("pointerdown", ()=>ensurePersistent(), {once:true});
+
+/* JSON / 文件夹备份时间等轻量状态（不含照片本体） */
+const BACKUP_META_KEY="sewing-backup-meta-v1";
+function loadBackupMeta(){
+  try{ return Object.assign({lastJsonAt:0,lastFolderAt:0,lastSaveAt:0}, JSON.parse(localStorage.getItem(BACKUP_META_KEY))||{}); }
+  catch(e){ return {lastJsonAt:0,lastFolderAt:0,lastSaveAt:0}; }
+}
+let backupMeta=loadBackupMeta();
+function saveBackupMeta(){ try{ localStorage.setItem(BACKUP_META_KEY, JSON.stringify(backupMeta)); }catch(e){} }
+function markJsonExported(){ backupMeta.lastJsonAt=Date.now(); saveBackupMeta(); }
+function markFolderBackup(){ backupMeta.lastFolderAt=Date.now(); saveBackupMeta(); }
+function markRecordSaved(){ backupMeta.lastSaveAt=Date.now(); saveBackupMeta(); }
 
 /* ---------- 自定义款式标签记忆 ---------- */
 const STYLE_KEY = "sewing-custom-styles-v1";
@@ -617,6 +631,9 @@ function viewMore(){
     <div class="section-title">数据管理</div>
     <div class="section-note" id="storageNote">数据只保存在本机浏览器，建议定期导出备份</div>
     <div class="menu">
+      <div class="mi" id="folderBackupRow" onclick="folderPrimaryAction()"><span class="ic">${ic('export')}</span><span class="tx" id="folderBackupTx">备份到本地文件夹</span><span class="arrow">›</span></div>
+      <div class="mi hidden" id="folderAutoRow" onclick="toggleFolderAuto()"><span class="ic">${ic('export')}</span><span class="tx" id="folderAutoTx">保存后自动同步</span><span class="arrow">›</span></div>
+      <div class="mi" id="folderRestoreRow" onclick="restoreFromFolder()"><span class="ic">${ic('import')}</span><span class="tx">从本地文件夹恢复</span><span class="arrow">›</span></div>
       <div class="mi" onclick="exportJSON()"><span class="ic">${ic('export')}</span><span class="tx">导出 JSON 备份</span><span class="arrow">›</span></div>
       <div class="mi" onclick="importJSON()"><span class="ic">${ic('import')}</span><span class="tx">导入 JSON 备份</span><span class="arrow">›</span></div>
       <div class="mi" onclick="cleanOrphans()"><span class="ic">${ic('trash')}</span><span class="tx">清理冗余缓存</span><span class="arrow">›</span></div>
@@ -893,7 +910,9 @@ async function persistAll(){
   let idbOk=await idbKVPut("state", json);
   let lsOk=false;
   try{ localStorage.setItem(KEY, JSON.stringify(DB)); lsOk=true; }catch(e){}
-  return lsOk||idbOk;
+  const ok=lsOk||idbOk;
+  if(ok) scheduleFolderSync();
+  return ok;
 }
 /* 缩略图本地未存时，异步从 IDB 配对回填 */
 async function fillThumbs(){
@@ -1170,6 +1189,12 @@ function closeForm(){ document.getElementById("modalRoot").innerHTML=""; editing
 async function saveForm(){
   const {type,id}=editing;
   const cfg=FORMS[type];
+  // 自动文件夹同步：浏览器要求手势授权时，借保存按钮的点击手势请求一次；失败则本次会话不再打断保存
+  if(fsMeta.auto && fsDirHandle && !folderAuthSkipped){
+    const folderOk=await ensureFolderPermission(true);
+    folderAuthSkipped=!folderOk;
+    if(folderOk){ fsMeta.needsAuth=false; saveFsMeta(); }
+  }
   const old = id ? DB[type].find(x=>x.id===id) : null;
   const rec = id ? DB[type].find(x=>x.id===id) : { id:uid(), createdAt:new Date().toISOString() };
   cfg.fields.forEach(f=>{
@@ -1217,6 +1242,7 @@ async function saveForm(){
   // 清理本次被移除附件的 IDB 文件
   const keptFiles=new Set((rec.files||[]).map(f=>f.fid).filter(Boolean));
   if(old && old.files) old.files.forEach(f=>{ if(f.fid && !keptFiles.has(f.fid)) idbDelF(f.fid); });
+  markRecordSaved();
   closeForm(); render(); toast("已保存");
 }
 
@@ -1249,8 +1275,11 @@ async function confirmDel(){
 }
 
 /* ---------- 导入导出 ---------- */
-async function exportJSON(){
-  // 备份自包含：把 IDB 高清读回内嵌 f，避免换机丢图
+function backupExtras(){
+  return {_styles:CUSTOM_STYLES, _sizes:CUSTOM_SIZES, _channels:MEMO.channel.list, _dates:MEMO.date.list, _widths:MEMO.width.list, _fabricCats:MEMO.fabricCat.list, _accessoryCats:MEMO.accessoryCat.list, _toolCats:MEMO.toolCat.list, _makers:MEMO.maker.list};
+}
+/* JSON 导出：把 IDB 高清读回内嵌 f，形成单文件备份 */
+async function buildBackupObject(){
   const dump=JSON.parse(JSON.stringify(DB));
   for(const k of ["fabric","pattern","accessory","tool"]){
     for(const rec of dump[k]||[]){
@@ -1263,13 +1292,56 @@ async function exportJSON(){
       }
     }
   }
-  const out = {...dump, _styles:CUSTOM_STYLES, _sizes:CUSTOM_SIZES, _channels:MEMO.channel.list, _dates:MEMO.date.list, _widths:MEMO.width.list, _fabricCats:MEMO.fabricCat.list, _accessoryCats:MEMO.accessoryCat.list, _toolCats:MEMO.toolCat.list, _makers:MEMO.maker.list};
+  return {...dump, ...backupExtras()};
+}
+/* 文件夹备份中的 data.json：只存记录和缩略图，原图/附件作为独立文件存放 */
+function buildSlimBackupObject(){
+  const dump=JSON.parse(JSON.stringify(DB));
+  for(const k of ["fabric","pattern","accessory","tool"]){
+    for(const rec of dump[k]||[]){
+      if(Array.isArray(rec.photos)){
+        rec.photos=rec.photos.map(p=>{
+          const q=photoPair(p);
+          if(q.fid) return {t:q.t, fid:q.fid};
+          return p;
+        });
+      }
+    }
+  }
+  return {...dump, ...backupExtras(), _backupKind:"folder-media", _backupVersion:1};
+}
+async function exportJSON(){
+  const out=await buildBackupObject();
   const blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});
   const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);
   a.download=`sewing-memories-backup-${today()}.json`;
   a.click(); URL.revokeObjectURL(a.href);
+  markJsonExported();
+  if(current==="more") refreshStorageNote();
   toast("已导出备份");
+}
+async function applyBackupData(data){
+  if(!data || typeof data!=="object") throw new Error("bad backup");
+  for(const k of ["fabric","pattern","accessory","tool"]){
+    if(Array.isArray(data[k])){
+      for(const r of data[k]){
+        if(Array.isArray(r.photos)) r.photos=await Promise.all(r.photos.map(normalizePhotoForStore));
+        const i=DB[k].findIndex(x=>x.id===r.id);
+        if(i>=0) DB[k][i]=r; else DB[k].unshift(r);
+      }
+    }
+  }
+  if(Array.isArray(data._styles)){ data._styles.forEach(s=>{ if(!CUSTOM_STYLES.includes(s)) CUSTOM_STYLES.push(s); }); saveStyles(); }
+  if(Array.isArray(data._sizes)){ data._sizes.forEach(s=>{ if(!CUSTOM_SIZES.includes(s)) CUSTOM_SIZES.push(s); }); saveSizes(); }
+  if(Array.isArray(data._channels)){ data._channels.forEach(s=>{ if(!MEMO.channel.list.includes(s)) MEMO.channel.list.push(s); }); MEMO.channel.save(); }
+  if(Array.isArray(data._dates)){ data._dates.forEach(s=>{ if(!MEMO.date.list.includes(s)) MEMO.date.list.push(s); }); MEMO.date.save(); }
+  if(Array.isArray(data._widths)){ data._widths.forEach(s=>{ if(!MEMO.width.list.includes(s)) MEMO.width.list.push(s); }); MEMO.width.save(); }
+  if(Array.isArray(data._fabricCats)){ data._fabricCats.forEach(s=>{ if(!MEMO.fabricCat.list.includes(s)) MEMO.fabricCat.list.push(s); }); MEMO.fabricCat.save(); }
+  if(Array.isArray(data._accessoryCats)){ data._accessoryCats.forEach(s=>{ if(!MEMO.accessoryCat.list.includes(s)) MEMO.accessoryCat.list.push(s); }); MEMO.accessoryCat.save(); }
+  if(Array.isArray(data._toolCats)){ data._toolCats.forEach(s=>{ if(!MEMO.toolCat.list.includes(s)) MEMO.toolCat.list.push(s); }); MEMO.toolCat.save(); }
+  if(Array.isArray(data._makers)){ data._makers.forEach(s=>{ if(!MEMO.maker.list.includes(s)) MEMO.maker.list.push(s); }); MEMO.maker.save(); }
+  await save(); render();
 }
 function importJSON(){
   const inp=document.createElement("input");
@@ -1281,34 +1353,282 @@ function importJSON(){
       try{
         const data=JSON.parse(ev.target.result);
         if(!confirm("导入将合并到当前数据（相同 ID 覆盖），继续？")) return;
-        for(const k of ["fabric","pattern","accessory","tool"]){
-          if(Array.isArray(data[k])){
-            for(const r of data[k]){
-              if(Array.isArray(r.photos)) r.photos=await Promise.all(r.photos.map(normalizePhotoForStore));
-              const i=DB[k].findIndex(x=>x.id===r.id);
-              if(i>=0) DB[k][i]=r; else DB[k].unshift(r);
-            }
-          }
-        }
-        if(Array.isArray(data._styles)){ data._styles.forEach(s=>{ if(!CUSTOM_STYLES.includes(s)) CUSTOM_STYLES.push(s); }); saveStyles(); }
-        if(Array.isArray(data._sizes)){ data._sizes.forEach(s=>{ if(!CUSTOM_SIZES.includes(s)) CUSTOM_SIZES.push(s); }); saveSizes(); }
-        if(Array.isArray(data._channels)){ data._channels.forEach(s=>{ if(!MEMO.channel.list.includes(s)) MEMO.channel.list.push(s); }); MEMO.channel.save(); }
-        if(Array.isArray(data._dates)){ data._dates.forEach(s=>{ if(!MEMO.date.list.includes(s)) MEMO.date.list.push(s); }); MEMO.date.save(); }
-        if(Array.isArray(data._widths)){ data._widths.forEach(s=>{ if(!MEMO.width.list.includes(s)) MEMO.width.list.push(s); }); MEMO.width.save(); }
-        if(Array.isArray(data._fabricCats)){ data._fabricCats.forEach(s=>{ if(!MEMO.fabricCat.list.includes(s)) MEMO.fabricCat.list.push(s); }); MEMO.fabricCat.save(); }
-        if(Array.isArray(data._accessoryCats)){ data._accessoryCats.forEach(s=>{ if(!MEMO.accessoryCat.list.includes(s)) MEMO.accessoryCat.list.push(s); }); MEMO.accessoryCat.save(); }
-        if(Array.isArray(data._toolCats)){ data._toolCats.forEach(s=>{ if(!MEMO.toolCat.list.includes(s)) MEMO.toolCat.list.push(s); }); MEMO.toolCat.save(); }
-        if(Array.isArray(data._makers)){ data._makers.forEach(s=>{ if(!MEMO.maker.list.includes(s)) MEMO.maker.list.push(s); }); MEMO.maker.save(); }
-        await save(); render(); toast("导入成功");
+        await applyBackupData(data);
+        if(current==="more") refreshStorageNote();
+        toast("导入成功");
       }catch(err){ toast("文件格式不正确"); }
     };
     rd.readAsText(f);
   };
   inp.click();
 }
+
+/* ---------- 本地文件夹自动备份（File System Access API，可选） ---------- */
+const FS_HANDLE_KEY="fs-dir-handle";
+const FS_META_KEY="sewing-folder-sync-v1";
+let fsDirHandle=null;
+function loadFsMeta(){
+  try{ return Object.assign({auto:false,dirName:"",lastAt:0,lastError:"",needsAuth:false,mediaCount:0,bytes:0}, JSON.parse(localStorage.getItem(FS_META_KEY))||{}); }
+  catch(e){ return {auto:false,dirName:"",lastAt:0,lastError:"",needsAuth:false,mediaCount:0,bytes:0}; }
+}
+let fsMeta=loadFsMeta();
+function saveFsMeta(){ try{ localStorage.setItem(FS_META_KEY, JSON.stringify(fsMeta)); }catch(e){} }
+function fsSupported(){ return typeof window.showDirectoryPicker==="function"; }
+async function saveFsHandle(h){
+  fsDirHandle=h||null;
+  fsMeta.dirName=(h&&h.name)||"";
+  saveFsMeta();
+  try{ await idbKVPut(FS_HANDLE_KEY, h||""); }catch(e){}
+}
+async function ensureFolderPermission(interactive){
+  if(!fsDirHandle) return false;
+  const opts={mode:"readwrite"};
+  try{
+    if((await fsDirHandle.queryPermission(opts))==="granted") return true;
+    if(interactive && (await fsDirHandle.requestPermission(opts))==="granted") return true;
+  }catch(e){}
+  return false;
+}
+async function ensureSubDir(root, path){
+  let dir=root;
+  for(const seg of String(path).split("/").filter(Boolean)) dir=await dir.getDirectoryHandle(seg,{create:true});
+  return dir;
+}
+async function fileHandleAt(root, path, create){
+  const parts=String(path).split("/").filter(Boolean);
+  const name=parts.pop();
+  const dir=await ensureSubDir(root, parts.join("/"));
+  return await dir.getFileHandle(name,{create:!!create});
+}
+async function writeFileAt(root, path, blob){
+  const h=await fileHandleAt(root,path,true);
+  const w=await h.createWritable();
+  await w.write(blob);
+  await w.close();
+}
+async function fileExistsAt(root, path){
+  try{ await fileHandleAt(root,path,false); return true; }catch(e){ return false; }
+}
+function dataURLToBlob(u){
+  const s=String(u||"");
+  const comma=s.indexOf(",");
+  const head=comma>=0?s.slice(0,comma):"";
+  const body=comma>=0?s.slice(comma+1):s;
+  const mime=(head.match(/data:([^;,]+)/)||[])[1]||"application/octet-stream";
+  const bin=atob(body);
+  const arr=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+  return new Blob([arr],{type:mime});
+}
+function blobToDataURL(blob){
+  return new Promise((resolve,reject)=>{
+    const rd=new FileReader();
+    rd.onload=()=>resolve(rd.result);
+    rd.onerror=()=>reject(rd.error);
+    rd.readAsDataURL(blob);
+  });
+}
+function sniffImageExt(u){
+  const b=String(u||"").split(",")[1]||"";
+  if(b.startsWith("/9j/")) return "jpg";
+  if(b.startsWith("iVBOR")) return "png";
+  if(b.startsWith("R0lGOD")) return "gif";
+  if(b.startsWith("UklGR")) return "webp";
+  return "img";
+}
+function fileExt(name, type){
+  const fromName=String(name||"").split(".").pop();
+  if(fromName && fromName!==name && /^[a-z0-9]{1,8}$/i.test(fromName)) return fromName.toLowerCase();
+  if(type==="application/pdf") return "pdf";
+  if(type==="application/vnd.hp-plotter") return "plt";
+  if(type && type.includes("jpeg")) return "jpg";
+  if(type && type.includes("png")) return "png";
+  if(type && type.includes("webp")) return "webp";
+  return "bin";
+}
+function collectMediaRefs(){
+  const refs=new Map();
+  const thumbs={};
+  for(const k of ["fabric","pattern","accessory","tool"]){
+    for(const r of DB[k]||[]){
+      for(const p of r.photos||[]){
+        const q=photoPair(p);
+        if(q.fid){
+          refs.set(q.fid,{kind:"photo",name:"",type:""});
+          if(q.t) thumbs[q.fid]=q.t;
+        }
+      }
+      for(const f of r.files||[]){
+        if(f.fid) refs.set(f.fid,{kind:"file",name:f.name||"",type:f.type||""});
+      }
+    }
+  }
+  return {refs,thumbs};
+}
+function mediaPath(fid, meta, val){
+  if(meta.kind==="photo"){
+    const src=(val && typeof val==="object" && (val.f||val.t)) || "";
+    const mime=(String(src).match(/^data:([^;,]+)/)||[])[1]||"";
+    let ext = mime.startsWith("image/")
+      ? (mime.split("/")[1].replace("jpeg","jpg")||"img")
+      : sniffImageExt(src);
+    ext=ext.replace(/[^a-z0-9]/gi,"").slice(0,8)||"img";
+    return `media/photos/${fid}.${ext}`;
+  }
+  return `media/files/${fid}.${fileExt(meta.name,meta.type)}`;
+}
+let folderBusy=false, folderTimer=null, folderAuthSkipped=false;
+async function runFolderBackup(manual){
+  if(!fsDirHandle) return false;
+  if(folderBusy){ if(manual) toast("正在备份中，请稍候"); return false; }
+  const granted=await ensureFolderPermission(false);
+  if(!granted){
+    fsMeta.needsAuth=true;
+    fsMeta.lastError="";
+    saveFsMeta();
+    if(manual) toast("请在浏览器弹窗中允许访问文件夹");
+    if(current==="more") refreshStorageNote();
+    return false;
+  }
+  folderBusy=true;
+  if(manual) toast("正在写入本地文件夹…");
+  try{
+    const dir=fsDirHandle;
+    const {refs}=collectMediaRefs();
+    const manifest={version:1, updatedAt:new Date().toISOString(), files:{}};
+    let count=0, bytes=0, i=0;
+    for(const [fid,meta] of refs){
+      const val=await idbGetF(fid);
+      let blob=null;
+      if(meta.kind==="photo"){
+        const src=val && typeof val==="object" ? (val.f||val.t) : "";
+        if(src) blob=dataURLToBlob(src);
+      }else{
+        if(val instanceof ArrayBuffer) blob=new Blob([val],{type:meta.type||"application/octet-stream"});
+        else if(val instanceof Blob) blob=val;
+      }
+      if(blob){
+        const path=mediaPath(fid,meta,val);
+        if(!await fileExistsAt(dir,path)) await writeFileAt(dir,path,blob);
+        manifest.files[fid]={path,kind:meta.kind,name:meta.name||"",type:meta.type||blob.type||"",size:blob.size};
+        count++; bytes+=blob.size;
+      }
+      if((++i)%8===0) await new Promise(r=>setTimeout(r,0));
+    }
+    const data=buildSlimBackupObject();
+    const json=JSON.stringify(data,null,2);
+    await writeFileAt(dir,"data/latest.json",new Blob([json],{type:"application/json"}));
+    const snap=`data/snapshots/${today()}.json`;
+    if(!await fileExistsAt(dir,snap)) await writeFileAt(dir,snap,new Blob([json],{type:"application/json"}));
+    await writeFileAt(dir,"media-manifest.json",new Blob([JSON.stringify(manifest,null,2)],{type:"application/json"}));
+    fsMeta.lastAt=Date.now(); fsMeta.lastError=""; fsMeta.needsAuth=false; fsMeta.mediaCount=count; fsMeta.bytes=bytes;
+    saveFsMeta(); markFolderBackup();
+    if(current==="more") refreshStorageNote();
+    if(manual) toast(`文件夹备份完成：${count} 个媒体文件`);
+    return true;
+  }catch(e){
+    fsMeta.lastError=(e&&e.message)||"写入失败";
+    saveFsMeta();
+    if(current==="more") refreshStorageNote();
+    if(manual) toast("文件夹写入失败，请改用 JSON 导出");
+    return false;
+  }finally{ folderBusy=false; }
+}
+function scheduleFolderSync(){
+  if(!(fsMeta.auto && fsDirHandle)) return;
+  clearTimeout(folderTimer);
+  folderTimer=setTimeout(()=>runFolderBackup(false),5000);
+}
+async function pickFolderAndBackup(){
+  if(!fsSupported()){ toast("当前浏览器不支持选择文件夹，请用 JSON 导出"); return; }
+  let handle;
+  try{ handle=await window.showDirectoryPicker({mode:"readwrite"}); }catch(e){ return; }
+  await saveFsHandle(handle);
+  fsMeta.auto=true; fsMeta.needsAuth=false; saveFsMeta();
+  if(current==="more") refreshStorageNote();
+  await runFolderBackup(true);
+}
+/* 主入口：已选过文件夹时只申请浏览器权限，不重复弹文件夹选择器；授权彻底失效时才重选 */
+async function folderPrimaryAction(){
+  if(!fsSupported()){ toast("当前浏览器不支持选择文件夹，请用 JSON 导出"); return; }
+  if(!fsDirHandle){ await pickFolderAndBackup(); return; }
+  folderAuthSkipped=false;
+  const ok=await ensureFolderPermission(true);
+  if(ok){
+    fsMeta.needsAuth=false; saveFsMeta();
+    if(current==="more") refreshStorageNote();
+    await runFolderBackup(true);
+    return;
+  }
+  if(confirm("未获得原文件夹访问权限。若文件夹已移动或浏览器未保留授权，可重新选择文件夹；是否现在选择？")){
+    await pickFolderAndBackup();
+  }
+}
+async function toggleFolderAuto(){
+  if(fsMeta.auto){
+    fsMeta.auto=false; saveFsMeta();
+    if(current==="more") refreshStorageNote();
+    toast("已关闭自动同步");
+    return;
+  }
+  if(!fsDirHandle){ await pickFolderAndBackup(); return; }
+  folderAuthSkipped=false;
+  const ok=await ensureFolderPermission(true);
+  if(!ok){ fsMeta.needsAuth=true; saveFsMeta(); if(current==="more") refreshStorageNote(); toast("未获得文件夹写入权限"); return; }
+  fsMeta.auto=true; fsMeta.needsAuth=false; saveFsMeta();
+  if(current==="more") refreshStorageNote();
+  toast("已开启，保存后自动同步到文件夹");
+  runFolderBackup(true);
+}
+async function restoreFromFolder(){
+  if(!fsSupported()){ toast("当前浏览器不支持读取文件夹，请用 JSON 导入"); return; }
+  let handle=fsDirHandle;
+  if(!handle || !(await ensureFolderPermission(true))){
+    try{ handle=await window.showDirectoryPicker({mode:"readwrite"}); }catch(e){ return; }
+    await saveFsHandle(handle);
+  }
+  let data;
+  try{
+    const fh=await fileHandleAt(handle,"data/latest.json",false);
+    data=JSON.parse(await (await fh.getFile()).text());
+  }catch(e){ toast("所选文件夹缺少 data/latest.json"); return; }
+  if(!confirm("从该文件夹恢复记录、原图和附件？相同 ID 会覆盖，其余记录保留。")) return;
+  let manifest={files:{}};
+  try{
+    const mh=await fileHandleAt(handle,"media-manifest.json",false);
+    manifest=JSON.parse(await (await mh.getFile()).text());
+  }catch(e){}
+  const thumbMap={};
+  for(const k of ["fabric","pattern","accessory","tool"]){
+    for(const r of data[k]||[]){
+      for(const p of r.photos||[]){ const q=photoPair(p); if(q.fid&&q.t) thumbMap[q.fid]=q.t; }
+    }
+  }
+  let mediaCount=0;
+  for(const [fid,m] of Object.entries(manifest.files||{})){
+    try{
+      const fh=await fileHandleAt(handle,m.path,false);
+      const file=await fh.getFile();
+      if(m.kind==="photo"){
+        const url=await blobToDataURL(file);
+        await idbPutF(fid,{t:thumbMap[fid]||"",f:url});
+      }else{
+        await idbPutF(fid,await file.arrayBuffer());
+      }
+      mediaCount++;
+    }catch(e){}
+  }
+  await applyBackupData(data);
+  toast(`已从文件夹恢复${mediaCount?`（${mediaCount} 个媒体文件）`:""}`);
+}
 async function clearAll(){
   if(!confirm("将清空布料/纸样/辅料/工具全部数据，且不可恢复，确定？")) return;
   if(!confirm("再次确认：真的要全部清空吗？")) return;
+  // 防止清空后的空库自动同步覆盖文件夹中的 latest.json；已写入文件夹的历史文件保留
+  if(fsMeta.auto){
+    fsMeta.auto=false; saveFsMeta();
+    clearTimeout(folderTimer);
+  }
   // 清空 IndexedDB 高清库
   try{ const db=await openMedia(); await new Promise(res=>{ const tx=db.transaction("photos","readwrite"); tx.objectStore("photos").clear(); tx.oncomplete=res; tx.onerror=res; }); }catch(e){}
   // 清空记录持久化库
@@ -1319,12 +1639,54 @@ async function clearAll(){
   for(const k in localStorage){ try{ localStorage.removeItem(k); }catch(e){} }
   await save(); render(); toast("已清空");
 }
+function backupAgeText(ts){
+  if(!ts) return "尚未备份";
+  const d=Math.floor((Date.now()-ts)/86400000);
+  if(d<=0) return "今天已备份";
+  if(d===1) return "昨天已备份";
+  return `${d} 天前备份`;
+}
 async function refreshStorageNote(){
   const el=document.getElementById("storageNote"); if(!el) return;
   const r=await storageReport();
   let persisted=false;
   try{ persisted=!!(navigator.storage&&await navigator.storage.persisted()); }catch(e){}
-  el.textContent=`原图与附件存浏览器数据库（磁盘存储，不占运行内存）：记录 ${fmtBytes(r.dbBytes)}，媒体 ${r.idbCount} 个，共 ${fmtBytes(r.usage)}${r.quota?` / 上限 ${fmtBytes(r.quota)}`:""}；${persisted?"已开启持久保存":"保存一次记录后自动申请持久保存"}。手动清理浏览器数据仍会删除，请定期导出备份。`;
+  let folderPerm="";
+  if(fsDirHandle){
+    try{ folderPerm=await fsDirHandle.queryPermission({mode:"readwrite"}); }catch(e){}
+    if(folderPerm==="granted") fsMeta.needsAuth=false;
+    else if(fsMeta.auto) fsMeta.needsAuth=true;
+  }
+  const recordCount=["fabric","pattern","accessory","tool"].reduce((n,k)=>n+(DB[k]||[]).length,0);
+  const lastBackup=Math.max(backupMeta.lastJsonAt||0,backupMeta.lastFolderAt||0,fsMeta.lastAt||0);
+  const backupText=recordCount
+    ? (lastBackup ? `${backupAgeText(lastBackup)}；` : "还没有备份，建议先导出 JSON 或连接本地文件夹；")
+    : "";
+  const folderText=fsSupported()
+    ? (fsDirHandle
+        ? (fsMeta.auto && fsMeta.needsAuth
+            ? `本地文件夹「${fsMeta.dirName||"已选择"}」等待浏览器授权；下次保存或点下方“恢复文件夹访问授权”时，在弹窗中选择允许，若出现“每次访问都允许”请选此项；`
+            : `本地文件夹「${fsMeta.dirName||"已选择"}」${fsMeta.auto?"自动同步已开":"自动同步未开"}${fsMeta.lastError?`（${fsMeta.lastError}）`:""}；`)
+        : "电脑端可连接本地文件夹，把原图、附件和记录直接存成文件；")
+    : "当前浏览器不支持文件夹直写，请用 JSON 导出，或用电脑 Chrome/Edge 打开本页；";
+  const quotaWarn=r.quota && r.usage/r.quota>0.8;
+  const overdue=recordCount>0 && (!lastBackup || Date.now()-lastBackup>7*86400000);
+  el.style.color=(quotaWarn||overdue) ? "var(--danger)" : "";
+  el.textContent=`${backupText}${folderText}原图与附件存浏览器数据库（磁盘存储，不占运行内存）：记录 ${fmtBytes(r.dbBytes)}，媒体 ${r.idbCount} 个，共 ${fmtBytes(r.usage)}${r.quota?` / 上限 ${fmtBytes(r.quota)}`:""}；${persisted?"已申请持久保存":"点击页面或保存记录时申请持久保存"}。手动清理站点数据、卸载或换设备仍会丢失，文件夹/JSON 备份才是独立副本。`;
+  const supported=fsSupported();
+  ["folderBackupRow","folderRestoreRow"].forEach(id=>{ const n=document.getElementById(id); if(n) n.classList.toggle("hidden",!supported); });
+  const backupTx=document.getElementById("folderBackupTx");
+  if(backupTx){
+    backupTx.textContent=!fsDirHandle
+      ? "连接文件夹自动备份"
+      : (fsMeta.needsAuth ? "恢复文件夹访问授权" : "立即备份到本地文件夹");
+  }
+  const autoRow=document.getElementById("folderAutoRow");
+  if(autoRow){
+    autoRow.classList.toggle("hidden",!supported||!fsDirHandle);
+    const autoTx=document.getElementById("folderAutoTx");
+    if(autoTx) autoTx.textContent=`保存后自动同步：${fsMeta.auto?"已开启":"已关闭"}`;
+  }
 }
 async function cleanOrphans(){
   const n=await sweepOrphans();
@@ -1363,6 +1725,13 @@ document.querySelectorAll("[data-ic]").forEach(el=>el.innerHTML=ic(el.dataset.ic
   const idbRaw=await idbKVGet("state");
   if(idbRaw){ try{ applyState(JSON.parse(idbRaw)); }catch(e){} }
   else{ const dbRaw=await idbKVGet("db"); if(dbRaw){ try{ DB=JSON.parse(dbRaw); }catch(e){} } }
+  try{
+    const h=await idbKVGet(FS_HANDLE_KEY);
+    if(h && typeof h==="object" && h.kind==="directory"){
+      fsDirHandle=h;
+      fsMeta.dirName=h.name||fsMeta.dirName||"";
+    }
+  }catch(e){}
   await initMigrate();
   await sweepOrphans();
   ensurePersistent();
