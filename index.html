@@ -932,33 +932,33 @@ async function normalizePhotoForStore(p){
   if(q.f){ const fid="m"+uid(); const ok=await idbPutF(fid,{t:q.t,f:q.f}); return ok?{t:q.t,fid}:{t:q.t}; }
   return {t:q.t,fid:""};
 }
-function compressFromImage(img){
-  const mk=(MAX,q)=>{
-    const m=Math.min(1, MAX/Math.max(img.width,img.height));
-    const w=Math.round(img.width*m), h=Math.round(img.height*m);
-    const c=document.createElement("canvas"); c.width=w; c.height=h;
-    c.getContext("2d").drawImage(img,0,0,w,h);
-    return c.toDataURL("image/jpeg",q);
-  };
-  return { t:mk(360,0.7), f:mk(1600,0.85) };
+/* 仅列表缩略图：最长边 360px / 0.7；高清副本保留原图，不做缩放与重编码 */
+function thumbFromImage(img){
+  const MAX=360, q=0.7;
+  const m=Math.min(1, MAX/Math.max(img.width,img.height));
+  const w=Math.round(img.width*m), h=Math.round(img.height*m);
+  const c=document.createElement("canvas"); c.width=w; c.height=h;
+  c.getContext("2d").drawImage(img,0,0,w,h);
+  return c.toDataURL("image/jpeg",q);
 }
 function compressImage(file){
   return new Promise(resolve=>{
     const rd=new FileReader();
     rd.onload=ev=>{
+      const orig=ev.target.result; // 高清 f：原图 dataURL，不压缩
       const img=new Image();
-      img.onload=()=>resolve(compressFromImage(img));
-      img.onerror=()=>resolve({t:ev.target.result,f:ev.target.result});
-      img.src=ev.target.result;
+      img.onload=()=>resolve({ t:thumbFromImage(img), f:orig });
+      img.onerror=()=>resolve({t:orig,f:orig});
+      img.src=orig;
     };
     rd.readAsDataURL(file);
   });
 }
-/* 旧版本整图 dataURL：解码后按同样清晰度参数拆成缩略 t 与高清 f */
+/* 旧版本整图 dataURL：f 直接保留原图，t 生成 360px 缩略，不再二次压缩高清 */
 function compressFromDataURL(url){
   return new Promise(resolve=>{
     const img=new Image();
-    img.onload=()=>resolve(compressFromImage(img));
+    img.onload=()=>resolve({ t:thumbFromImage(img), f:url });
     img.onerror=()=>resolve({t:url,f:url});
     img.src=url;
   });
