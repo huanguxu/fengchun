@@ -261,7 +261,7 @@
 <script>
 /* ============================================================
    缝春记 Spring Stitch —— 纯前端本地版
-   数据保存在浏览器 localStorage，支持 JSON 导入导出备份。
+   主记录与原图/附件存浏览器数据库 IndexedDB（大容量、磁盘存储），localStorage 仅镜像；支持 JSON 导入导出备份。
    可直接托管到 GitHub Pages，无需后端。
    ============================================================ */
 
@@ -311,9 +311,21 @@ function load(){
   return { fabric:[], pattern:[], accessory:[], tool:[] };
 }
 async function save(silent){
+  ensurePersistent();
   const ok=await persistAll();
   if(!ok && !silent) toast("本机存储不可用：数据已存浏览器库，可导出备份后清理旧记录");
   return ok;
+}
+/* 申请持久化存储，避免系统在空间紧张时自动清理浏览器库（需用户操作触发，失败静默并允许下次重试） */
+let _persistReq=null;
+async function ensurePersistent(){
+  try{
+    if(!(navigator.storage && navigator.storage.persist)) return;
+    if(await navigator.storage.persisted()) return;
+    if(!_persistReq) _persistReq=navigator.storage.persist().catch(()=>false);
+    const ok=await _persistReq;
+    if(!ok) _persistReq=null;
+  }catch(e){}
 }
 
 /* ---------- 自定义款式标签记忆 ---------- */
@@ -966,6 +978,7 @@ function compressFromDataURL(url){
 async function bindPhotoInput(){
   const pi=document.getElementById("photoIn");
   if(pi) pi.onchange=async e=>{
+    ensurePersistent();
     for(const file of [...e.target.files]){
       const src=await compressImage(file);
       const fid="m"+uid();
@@ -1309,7 +1322,9 @@ async function clearAll(){
 async function refreshStorageNote(){
   const el=document.getElementById("storageNote"); if(!el) return;
   const r=await storageReport();
-  el.textContent=`本地记录 ${fmtBytes(r.dbBytes)}，图片与附件 ${r.idbCount} 个存浏览器库；总占用 ${fmtBytes(r.usage)}${r.quota?` / 上限 ${fmtBytes(r.quota)}`:""}`;
+  let persisted=false;
+  try{ persisted=!!(navigator.storage&&await navigator.storage.persisted()); }catch(e){}
+  el.textContent=`原图与附件存浏览器数据库（磁盘存储，不占运行内存）：记录 ${fmtBytes(r.dbBytes)}，媒体 ${r.idbCount} 个，共 ${fmtBytes(r.usage)}${r.quota?` / 上限 ${fmtBytes(r.quota)}`:""}；${persisted?"已开启持久保存":"保存一次记录后自动申请持久保存"}。手动清理浏览器数据仍会删除，请定期导出备份。`;
 }
 async function cleanOrphans(){
   const n=await sweepOrphans();
@@ -1350,6 +1365,7 @@ document.querySelectorAll("[data-ic]").forEach(el=>el.innerHTML=ic(el.dataset.ic
   else{ const dbRaw=await idbKVGet("db"); if(dbRaw){ try{ DB=JSON.parse(dbRaw); }catch(e){} } }
   await initMigrate();
   await sweepOrphans();
+  ensurePersistent();
   render();
 })();
 </script>
