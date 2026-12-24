@@ -125,6 +125,18 @@
   .rec .ops{ display:flex; gap:8px; }
   .rec .ops button{ background:var(--pri-soft); color:var(--pri-deep); font-size:12.5px; padding:6px 14px; border-radius:12px; border:1px solid rgba(181,113,131,.18); }
   .rec .ops .del{ color:var(--danger); background:#f6e3e2; border-color:rgba(192,107,107,.25); }
+  .swipe-wrap{ position:relative; margin-bottom:12px; }
+  .swipe-wrap .rec{ margin-bottom:0; }
+  .swipe-action{ position:absolute; top:0; right:0; bottom:0; width:76px; display:flex; align-items:stretch; transform:translateX(100%); transition:transform .2s ease; z-index:0; }
+  .swipe-move{ width:100%; border:none; border-radius:16px; color:#fff8f2; font-size:14px; font-weight:700; letter-spacing:1px; background:linear-gradient(160deg,#d2b071,#b98d4e); box-shadow:0 3px 12px rgba(151,111,55,.25); }
+  .swipe-wrap.open .swipe-action{ transform:translateX(0); }
+  .swipe-wrap.open .swipe-card{ transform:translateX(-76px); }
+  .swipe-card{ position:relative; z-index:1; transition:transform .2s ease; touch-action:pan-y; }
+  .swipe-wrap.swiping .swipe-card{ transition:none; user-select:none; -webkit-user-select:none; }
+  .move-targets{ display:grid; grid-template-columns:1fr 1fr; gap:9px; margin:4px 0 16px; }
+  .move-targets button{ padding:12px 8px; border-radius:13px; border:1px solid rgba(201,168,106,.35); background:var(--pri-soft); color:var(--pri-deep); font-size:14px; font-weight:700; }
+  .move-targets button:active{ transform:scale(.97); }
+  .move-hint{ font-size:12px; color:var(--sub); line-height:1.55; margin:-4px 0 14px; }
   .price{ color:var(--warn); font-weight:700; }
   .remain{ color:var(--ok); font-weight:700; }
 
@@ -200,8 +212,6 @@
   .chips{ display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
   .chip{ padding:6px 12px; border-radius:18px; background:#f1e6dd; font-size:12.5px; color:var(--sub); border:1px solid transparent; display:inline-flex; align-items:center; gap:5px; position:relative; }
   .chip.on{ background:var(--pri); color:#fff8f2; border-color:var(--pri-deep); }
-  .chip-del{ position:absolute; top:-5px; right:-5px; width:17px; height:17px; background:var(--pri-soft); border:1px solid var(--line); border-radius:50%; color:var(--pri-deep); font-size:11px; line-height:15px; text-align:center; padding:0; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
-  .chip-del:active{ color:var(--danger); opacity:1; }
   .chips[data-tag-kind] .chip{ user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; touch-action:manipulation; transition:transform .12s ease, opacity .12s ease; }
   .chips[data-tag-kind] .chip.lp-pressing{ transform:scale(.94); opacity:.78; }
   .tag-new{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; }
@@ -235,7 +245,7 @@
   .section-title::before,.section-title::after{ content:""; flex:1; height:1px; background:linear-gradient(90deg,transparent,var(--gold-soft),transparent); }
   .section-title .trose{ width:14px; height:14px; flex-shrink:0; }
   .section-title .trose svg{ width:100%; height:100%; fill:var(--gold); stroke:var(--gold); }
-  .info-btn{ width:18px; height:18px; border-radius:50%; border:1px solid rgba(168,80,80,.35); background:var(--pri-soft); color:var(--pri-deep); font-size:12px; font-weight:800; line-height:1; padding:0; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; letter-spacing:0; flex-shrink:0; }
+  .info-btn{ width:15px; height:15px; border-radius:50%; border:1px solid rgba(168,80,80,.35); background:var(--pri-soft); color:var(--pri-deep); font-size:10px; font-weight:800; line-height:1; padding:0; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; letter-spacing:0; flex-shrink:0; }
   .info-btn.alert{ background:#f6e3e2; border-color:rgba(168,80,80,.65); color:var(--danger); }
   .storage-usage{ font-size:12px; color:var(--sub); line-height:1.5; margin:-2px 6px 12px; text-align:center; letter-spacing:.2px; }
   .storage-usage.warn{ color:var(--danger); }
@@ -417,20 +427,9 @@ function parseDateKey(s){
 }
 function dateKey(r){ return parseDateKey(r.date) || parseDateKey(r.createdAt) || 0; }
 function chipHtml(o, v, memoKey, fieldKey){
-  const custom = memoKey && MEMO[memoKey].list.includes(String(o));
   const on = String(o)===String(v)?"on":"";
-  let inner = `<span class="chip-t">${esc(o)}</span>`;
-  if(custom) inner += `<button type="button" class="chip-del" title="删除" onclick="actMemo(this)">×</button>`;
   const meta = memoKey ? `data-memo="${memoKey}" data-field="${fieldKey}"` : "";
-  return `<div class="chip ${on}" data-v="${esc(o)}" ${meta}>${inner}</div>`;
-}
-function actMemo(btn){
-  const chip=btn.closest(".chip");
-  const memoKey=chip.dataset.memo, val=chip.dataset.v;
-  if(!memoKey) return;
-  const st=MEMO[memoKey];
-  const i=st.list.indexOf(val); if(i>=0){ st.list.splice(i,1); st.save(); }
-  chip.remove();
+  return `<div class="chip ${on}" data-v="${esc(o)}" ${meta}><span class="chip-t">${esc(o)}</span></div>`;
 }
 function money(n){ return "¥" + (Number(n)||0).toFixed(2); }
 function autoGrow(ta){ ta.style.height="auto"; ta.style.height=ta.scrollHeight+"px"; }
@@ -552,12 +551,12 @@ const LIST_META = {
 function sortFlip(){ sortAsc=!sortAsc; }
 
 /* ---------- 通用：记录卡片外壳 ---------- */
-function card(r, icon, lines, tags, opsHtml){
+function card(r, icon, lines, tags, opsHtml, type){
   const photos = (r.photos && r.photos.length) ? r.photos : (r.photo ? [r.photo] : []);
   const thumb = photos.length
     ? `<div class="thumb" style="cursor:zoom-in" onclick="previewRecord('${r.id}',0)"><img class="thumb-img" ${photos[0]?`data-fid="${photoPair(photos[0]).fid}"`:""} src="${photoPair(photos[0]).t}">${photos.length>1?`<span class="more">+${photos.length-1}</span>`:""}</div>`
     : `<div class="thumb">${icon}</div>`;
-  return `<div class="rec">
+  const inner = `<div class="rec swipe-card">
     <div class="rec-top">${thumb}
       <div class="body">
         <div class="name">${esc(r.name)||"(未命名)"}</div>
@@ -568,6 +567,11 @@ function card(r, icon, lines, tags, opsHtml){
       <div class="tags">${tags.map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>
       <div class="ops">${opsHtml}</div>
     </div>
+  </div>`;
+  if(!type) return inner;
+  return `<div class="swipe-wrap" data-swipe-wrap>
+    <div class="swipe-action"><button class="swipe-move" type="button" onclick="openMoveDialog('${type}','${r.id}')">移动</button></div>
+    ${inner}
   </div>`;
 }
 function opsHtml(type,id){
@@ -618,7 +622,7 @@ function listFabric(){
        chLine,
        `<span class="remain">余 ${remain} 米</span>　<span class="price">${money(r.totalPrice)}</span>`].filter(Boolean),
       [r.shop, r.category].filter(Boolean),
-      opsHtml("fabric",r.id));
+      opsHtml("fabric",r.id), "fabric");
   }).join("");
   return `<div class="fabric-list">${html}</div>`;
 }
@@ -635,7 +639,7 @@ function listPattern(){
       r.price?`<span class="price">${money(r.price)}</span>`:""
     ].filter(Boolean),
     [r.maker, r.style].filter(Boolean),
-    opsHtml("pattern",r.id))
+    opsHtml("pattern",r.id), "pattern")
   ).join("");
   return html;
 }
@@ -648,7 +652,7 @@ function listAccessory(){
     const chLine=[r.channel, r.date].filter(Boolean).join(" · ");
     return card(r,ic('accessory'),
     [`数量 ${fmt(r.qty)} ${esc(r.unit||"")}　<span class="price">${money(r.totalPrice)}</span>`, chLine].filter(Boolean),
-    [r.shop, r.category].filter(Boolean), opsHtml("accessory",r.id));
+    [r.shop, r.category].filter(Boolean), opsHtml("accessory",r.id), "accessory");
   }).join("");
   return `<div class="compact-thumb-list">${html}</div>`;
 }
@@ -661,7 +665,7 @@ function listTool(){
     const chLine=[r.channel, r.date].filter(Boolean).join(" · ");
     return card(r,ic('tool'),
     [`数量 ${fmt(r.qty)} ${esc(r.unit||"")}　<span class="price">${money(r.totalPrice)}</span>`, chLine].filter(Boolean),
-    [r.shop, r.category].filter(Boolean), opsHtml("tool",r.id));
+    [r.shop, r.category].filter(Boolean), opsHtml("tool",r.id), "tool");
   }).join("");
   return `<div class="compact-thumb-list">${html}</div>`;
 }
@@ -763,17 +767,17 @@ function openForm(type,id){
       const all=[...new Set([...base,...custom])];
       const chips=all.map(o=>chipHtml(o,v,memoKey,f.key)).join("");
       const addBtn=memoKey?`<button class="add-tag" type="button" onclick="openNewChip('${memoKey}','${f.key}','${f.label}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button>`:"";
-      return `<div class="field"><label>${f.label}${addBtn}</label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
+      return `<div class="field"><label>${f.label}${addBtn}</label><div class="chips" data-k="${f.key}" data-tag-kind="${memoKey ? "memo" : ""}" data-memo-key="${memoKey || ""}" data-tag-label="${f.label}">${chips}</div></div>`;
     }
     if(f.type==="tags"){
       const allTags=[...new Set([...allStyles(), ...(v?[String(v)]:[])])];
       const chips = allTags.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
-      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewTag('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}" data-tag-kind="style">${chips}</div></div>`;
+      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewTag('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}" data-tag-kind="style" data-tag-label="${f.label}">${chips}</div></div>`;
     }
     if(f.type==="tagsize"){
       const allSizes2=[...new Set([...allSizes(), ...(v?[String(v)]:[])])];
       const chips = allSizes2.map(o=>`<div class="chip ${String(o)===String(v)?"on":""}" data-v="${esc(o)}">${esc(o)}</div>`).join("");
-      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewSize()"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}" data-tag-kind="size">${chips}</div></div>`;
+      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewSize()"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}" data-tag-kind="size" data-tag-label="${f.label}">${chips}</div></div>`;
     }
     if(f.type==="memo"){
       const st=MEMO[f.key];
@@ -781,7 +785,7 @@ function openForm(type,id){
       const all=[...new Set([...base,...st.list.map(String), ...(v?[String(v)]:[])])];
       const chips=all.map(o=>chipHtml(o,v,f.key,f.key)).join("");
       const ph=f.key==="width"?"如：1.5 米":"";
-      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewMemo('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}">${chips}</div></div>`;
+      return `<div class="field"><label>${f.label}<button class="add-tag" type="button" onclick="openNewMemo('${f.key}')"><img class="flower-ic" src="${FLOWER_ICON}" alt="">新建</button></label><div class="chips" data-k="${f.key}" data-tag-kind="memo" data-memo-key="${f.key}" data-tag-label="${f.label}">${chips}</div></div>`;
     }
     if(f.type==="file") return `<div class="field"><label>${f.label}</label><div id="fileList" class="file-list"></div><button type="button" class="file-add" onclick="document.getElementById('fileIn').click()">选择 PLT / PDF（可多选）</button><input type="file" id="fileIn" accept="${f.accept}" multiple hidden><div class="file-hint">文件保存在本机浏览器，可打开或下载</div></div>`;
     return `<div class="field"><label>${f.label}${f.req?'<span class="req"> *</span>':""}</label><input type="text" data-k="${f.key}" value="${esc(v)}" placeholder="${f.ph||""}"></div>`;
@@ -802,8 +806,7 @@ function openForm(type,id){
 
   // 绑定芯片单选
   document.querySelectorAll(".chips").forEach(c=>{
-    c.querySelectorAll(".chip").forEach(ch=>ch.onclick=e=>{
-      if(e.target.closest(".chip-del")) return;
+    c.querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{
       c.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); ch.classList.add("on");
     });
     bindTagLongPress(c);
@@ -1205,29 +1208,39 @@ function addChipTo(box,val,memoKey,fieldKey){
   if(!chip){
     chip=document.createElement("div"); chip.className="chip on"; chip.dataset.v=val;
     if(memoKey){ chip.dataset.memo=memoKey; chip.dataset.field=fieldKey||memoKey; }
-    let inner=`<span class="chip-t">${esc(val)}</span>`;
-    if(memoKey) inner+=`<button type="button" class="chip-del" title="删除" onclick="actMemo(this)">×</button>`;
-    chip.innerHTML=inner;
-    chip.onclick=e=>{
-      if(e.target.closest(".chip-del")) return;
+    chip.innerHTML=`<span class="chip-t">${esc(val)}</span>`;
+    chip.onclick=()=>{
       box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); chip.classList.add("on");
     };
     box.appendChild(chip);
   } else chip.classList.add("on");
 }
-/* 尺码/款式长按删除：自定义标签直接删除，内置标签隐藏，历史记录不批量改动 */
+/* 标签长按删除：自定义标签直接删除，内置尺码/款式隐藏，历史记录不批量改动 */
 let tagPressTimer=null, tagPressStart=null, tagLongFired=false;
 function clearTagPress(){
   clearTimeout(tagPressTimer);
   tagPressTimer=null;
   document.querySelectorAll(".chip.lp-pressing").forEach(el=>el.classList.remove("lp-pressing"));
 }
+function tagCanDelete(box,value){
+  const kind=box?.dataset.tagKind;
+  if(!value || !kind) return false;
+  if(kind==="style" || kind==="size") return true;
+  if(kind==="memo"){
+    const key=box.dataset.memoKey;
+    return !!(key && MEMO[key] && MEMO[key].list.includes(value));
+  }
+  return false;
+}
+function tagDisplayName(box){
+  return box.dataset.tagLabel || (box.dataset.tagKind==="style" ? "款式" : box.dataset.tagKind==="size" ? "尺码" : "标签");
+}
 function bindTagLongPress(box){
   if(!box || box.dataset.lpBound==="1" || !box.dataset.tagKind) return;
   box.dataset.lpBound="1";
   box.addEventListener("pointerdown",e=>{
     const chip=e.target.closest(".chip");
-    if(!chip) return;
+    if(!chip || !tagCanDelete(box,chip.dataset.v)) return;
     clearTagPress();
     tagLongFired=false;
     tagPressStart={x:e.clientX,y:e.clientY};
@@ -1236,7 +1249,7 @@ function bindTagLongPress(box){
       tagLongFired=true;
       chip.classList.remove("lp-pressing");
       if(navigator.vibrate) navigator.vibrate(18);
-      openTagDeleteDialog(box.dataset.tagKind,chip.dataset.v);
+      openTagDeleteDialog(box,chip.dataset.v);
     },520);
   });
   box.addEventListener("pointerup",clearTagPress);
@@ -1248,10 +1261,10 @@ function bindTagLongPress(box){
   });
   box.addEventListener("contextmenu",e=>{
     const chip=e.target.closest(".chip");
-    if(!chip) return;
+    if(!chip || !tagCanDelete(box,chip.dataset.v)) return;
     e.preventDefault();
     clearTagPress();
-    openTagDeleteDialog(box.dataset.tagKind,chip.dataset.v);
+    openTagDeleteDialog(box,chip.dataset.v);
   });
   box.addEventListener("click",e=>{
     if(tagLongFired){
@@ -1261,18 +1274,26 @@ function bindTagLongPress(box){
     }
   },true);
 }
-function openTagDeleteDialog(kind,value){
-  if(!value) return;
+function openTagDeleteDialog(box,value){
+  if(!box || !value || !tagCanDelete(box,value)) return;
   document.querySelectorAll(".tag-delete-mask").forEach(n=>n.remove());
-  const isStyle=kind==="style";
-  const label=isStyle?"款式":"尺码";
-  const custom=isStyle?CUSTOM_STYLES.includes(value):CUSTOM_SIZES.includes(value);
-  const builtin=isStyle?PATT_STYLES.includes(value):SIZES.includes(value);
-  const desc=custom
-    ? `确定删除自定义${label}「${esc(value)}」吗？已有记录不会被修改。`
-    : builtin
-      ? `确定隐藏内置${label}「${esc(value)}」吗？之后可在收纳页恢复；已有记录不会被修改。`
-      : `移除当前${label}「${esc(value)}」吗？若这是当前记录已保存的值，保存后会清空；其他历史记录不变。`;
+  const kind=box.dataset.tagKind;
+  const label=tagDisplayName(box);
+  const memoKey=box.dataset.memoKey||"";
+  const fieldKey=box.dataset.k||"";
+  let desc;
+  if(kind==="memo"){
+    desc=`确定删除自定义${label}「${esc(value)}」吗？若它是当前选中项，保存后会清空；其他历史记录不会被修改。`;
+  }else{
+    const isStyle=kind==="style";
+    const custom=isStyle?CUSTOM_STYLES.includes(value):CUSTOM_SIZES.includes(value);
+    const builtin=isStyle?PATT_STYLES.includes(value):SIZES.includes(value);
+    desc=custom
+      ? `确定删除自定义${label}「${esc(value)}」吗？若它是当前选中项，保存后会清空；已有记录不会被修改。`
+      : builtin
+        ? `确定隐藏内置${label}「${esc(value)}」吗？之后可在收纳页恢复；若它是当前选中项，保存后会清空。`
+        : `移除当前${label}「${esc(value)}」吗？若这是当前记录已保存的值，保存后会清空；其他历史记录不变。`;
+  }
   const root=document.createElement("div");
   root.className="mask center tag-delete-mask";
   root.innerHTML=`
@@ -1288,23 +1309,28 @@ function openTagDeleteDialog(kind,value){
   const close=()=>root.remove();
   root.addEventListener("click",e=>{ if(e.target===root) close(); });
   root.querySelector(".tag-cancel").onclick=close;
-  root.querySelector(".tag-ok").onclick=()=>{ deleteTagOption(kind,value); close(); };
+  root.querySelector(".tag-ok").onclick=()=>{ deleteTagOption({kind,value,memoKey,fieldKey}); close(); };
 }
-function deleteTagOption(kind,value){
+function deleteTagOption({kind,value,memoKey,fieldKey}){
   if(kind==="style"){
     const i=CUSTOM_STYLES.indexOf(value);
     if(i>=0){ CUSTOM_STYLES.splice(i,1); saveStyles(); }
     else if(PATT_STYLES.includes(value) && !HIDDEN_STYLES.includes(value)){
       HIDDEN_STYLES.push(value); saveStyles();
     }
-  }else{
+  }else if(kind==="size"){
     const i=CUSTOM_SIZES.indexOf(value);
     if(i>=0){ CUSTOM_SIZES.splice(i,1); saveSizes(); }
     else if(SIZES.includes(value) && !HIDDEN_SIZES.includes(value)){
       HIDDEN_SIZES.push(value); saveSizes();
     }
+  }else if(kind==="memo" && memoKey && MEMO[memoKey]){
+    const st=MEMO[memoKey];
+    const i=st.list.indexOf(value);
+    if(i>=0){ st.list.splice(i,1); st.save(); }
   }
-  document.querySelectorAll(`.chips[data-tag-kind="${kind}"] .chip`).forEach(ch=>{
+  const chipBox=fieldKey ? document.querySelector(`.chips[data-k="${fieldKey}"]`) : null;
+  (chipBox||document).querySelectorAll(".chip").forEach(ch=>{
     if(ch.dataset.v===value) ch.remove();
   });
   toast("标签已删除");
@@ -1359,7 +1385,7 @@ async function saveForm(){
   cfg.fields.forEach(f=>{
     let el;
     if(f.type==="chips"||f.type==="tags"||f.type==="tagsize"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:""; return; }
-    if(f.type==="memo"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:(rec[f.key]??""); return; }
+    if(f.type==="memo"){ const on=document.querySelector(`.chips[data-k="${f.key}"] .chip.on`); rec[f.key]= on?on.dataset.v:""; return; }
     if(f.type==="file"){
       rec.files = formFiles.map(ff=>({...ff}));
       return;
@@ -1431,6 +1457,101 @@ async function confirmDel(){
     DB[type]=DB[type].filter(x=>x.id!==id); await save(); render(); toast("已删除");
   }
   closeDel();
+}
+
+/* ---------- 跨库移动（不删除媒体引用，照片/附件随记录保留） ---------- */
+const LIB_LABELS = { fabric:"布料库", pattern:"纸样库", accessory:"辅料库", tool:"工具箱" };
+let pendingMove = null;
+function isMeterUnit(u){ return /米|m/i.test(String(u||"")); }
+function moveNumber(v, fallback=0){ const n=Number(v); return Number.isFinite(n)?n:fallback; }
+function moveTotalPrice(rec){
+  if(rec.totalPrice!=="" && rec.totalPrice!=null && Number.isFinite(Number(rec.totalPrice))) return Number(rec.totalPrice);
+  return Number(rec.price)||0;
+}
+function buildMovedRecord(rec, from, to){
+  const next = { ...rec };
+  const total = moveTotalPrice(rec);
+  next.categoryMap = { ...(rec.categoryMap||{}) };
+  if(rec.category) next.categoryMap[from] = rec.category;
+  next.category = to===from ? rec.category : (next.categoryMap[to] || "");
+
+  if(to==="pattern"){
+    next.price = total;
+    next.maker = rec.maker || "";
+    next.size = rec.size || "";
+    next.style = rec.style || "";
+  }else{
+    next.totalPrice = total;
+    if(to==="fabric"){
+      if(from!=="fabric"){
+        next.length = isMeterUnit(rec.unit) ? moveNumber(rec.qty,0) : 0;
+        next.used = 0;
+        next.width = rec.width || "";
+      }
+      next.unitPrice = next.length>0 ? Number((total/next.length).toFixed(2)) : "";
+    }else{
+      if(from==="fabric"){
+        next.qty = moveNumber(rec.length,0);
+        next.unit = "米";
+      }else if(from==="pattern"){
+        next.qty = 1;
+        next.unit = "个";
+      }else{
+        next.qty = moveNumber(rec.qty,1) || 1;
+        next.unit = rec.unit || "";
+      }
+      next.unitPrice = next.qty>0 ? Number((total/next.qty).toFixed(2)) : "";
+    }
+  }
+  next.movedFrom = from;
+  next.movedAt = new Date().toISOString();
+  return next;
+}
+function openMoveDialog(type,id){
+  closeAllSwipe();
+  const rec = DB[type]?.find(x=>x.id===id);
+  if(!rec) return;
+  pendingMove = {type,id};
+  const targets = Object.keys(LIB_LABELS).filter(k=>k!==type);
+  const fileHint = type==="pattern" && Array.isArray(rec.files) && rec.files.length
+    ? `<div class="move-hint">PLT/PDF 附件会随记录保留；以后移回纸样库仍可查看。</div>` : "";
+  document.getElementById("modalRoot").innerHTML = `
+    <div class="mask center" onclick="if(event.target===this)closeMoveDialog()">
+      <div class="dlg">
+        <div class="dlg-title">移动到其他库</div>
+        <div class="dlg-body">将「${esc(rec.name)||"未命名"}」移动到：</div>
+        ${fileHint}
+        <div class="move-targets">
+          ${targets.map(k=>`<button type="button" onclick="confirmMove('${k}')">${LIB_LABELS[k]}</button>`).join("")}
+        </div>
+        <div class="dlg-actions">
+          <button class="dlg-cancel" onclick="closeMoveDialog()">取消</button>
+        </div>
+      </div>
+    </div>`;
+}
+function closeMoveDialog(){ pendingMove=null; document.getElementById("modalRoot").innerHTML=""; }
+async function confirmMove(to){
+  const m=pendingMove;
+  if(!m || !LIB_LABELS[to]) return;
+  const {type,id}=m;
+  const idx=DB[type].findIndex(x=>x.id===id);
+  if(idx<0){ closeMoveDialog(); return; }
+  const [rec]=DB[type].splice(idx,1);
+  const moved=buildMovedRecord(rec,type,to);
+  DB[to].unshift(moved);
+  const ok=await save();
+  if(!ok){
+    DB[to]=DB[to].filter(x=>x.id!==id);
+    DB[type].splice(idx,0,rec);
+    closeMoveDialog();
+    toast("移动失败，已恢复到原位置");
+    return;
+  }
+  pendingMove=null;
+  document.getElementById("modalRoot").innerHTML="";
+  route(to);
+  toast(`已移动到${LIB_LABELS[to]}`);
 }
 
 /* ---------- 导入导出 ---------- */
@@ -2222,8 +2343,84 @@ async function copyCurrentUrl(){
   }
 }
 
-/* ---------- 事件绑定占位 ---------- */
-function bindListEvents(){}
+/* ---------- 列表左滑移动手势 ---------- */
+const SWIPE_ACTION_WIDTH = 76;
+let swipeState = null;
+let swipeGesturesBound = false;
+function closeAllSwipe(exceptWrap){
+  document.querySelectorAll(".swipe-wrap.open").forEach(wrap=>{
+    if(wrap===exceptWrap) return;
+    wrap.classList.remove("open");
+    const card=wrap.querySelector(".swipe-card");
+    if(card) card.style.transform="";
+  });
+}
+function blockSwipeClick(card){
+  if(!card) return;
+  const block=ev=>{
+    ev.preventDefault();
+    ev.stopPropagation();
+    card.removeEventListener("click",block,true);
+  };
+  card.addEventListener("click",block,true);
+  setTimeout(()=>card.removeEventListener("click",block),350);
+}
+function initSwipeGestures(){
+  if(swipeGesturesBound) return;
+  swipeGesturesBound=true;
+  document.addEventListener("pointerdown",ev=>{
+    if(!ev.target.closest?.(".swipe-wrap")) closeAllSwipe();
+    const card=ev.target.closest?.(".swipe-card");
+    if(!card || !card.closest("#listBox")) return;
+    if(ev.target.closest("button,input,textarea,select,a")) return;
+    const wrap=card.closest(".swipe-wrap");
+    closeAllSwipe(wrap);
+    try{ card.setPointerCapture(ev.pointerId); }catch(e){}
+    swipeState={
+      card, wrap, pointerId:ev.pointerId,
+      startX:ev.clientX, startY:ev.clientY,
+      axis:null, x:0, moved:false, wasOpen:wrap.classList.contains("open")
+    };
+  });
+  document.addEventListener("pointermove",ev=>{
+    const s=swipeState;
+    if(!s || ev.pointerId!==s.pointerId) return;
+    const dx=ev.clientX-s.startX, dy=ev.clientY-s.startY;
+    if(!s.axis){
+      if(Math.abs(dx)<8 && Math.abs(dy)<8) return;
+      s.axis=Math.abs(dx)>Math.abs(dy) ? "x" : "y";
+      if(s.axis==="x") s.wrap.classList.add("swiping");
+    }
+    if(s.axis!=="x") return;
+    ev.preventDefault();
+    s.moved=true;
+    const base=s.wasOpen ? -SWIPE_ACTION_WIDTH : 0;
+    s.x=Math.max(-SWIPE_ACTION_WIDTH-18, Math.min(0, base+dx));
+    s.card.style.transform=`translateX(${s.x}px)`;
+  },{passive:false});
+  function endSwipe(ev){
+    const s=swipeState;
+    if(!s || (ev && ev.pointerId!==s.pointerId)) return;
+    if(s.axis==="x"){
+      const shouldOpen = s.x < -SWIPE_ACTION_WIDTH/2 ||
+        (!s.wasOpen && s.x < -24) ||
+        (s.wasOpen && s.x < -SWIPE_ACTION_WIDTH-8);
+      s.wrap.classList.toggle("open",shouldOpen);
+      s.card.style.transform="";
+      s.wrap.classList.remove("swiping");
+      if(s.moved) blockSwipeClick(s.card);
+    }else if(!s.axis && s.wasOpen){
+      s.wrap.classList.remove("open");
+      blockSwipeClick(s.card);
+    }
+    swipeState=null;
+  }
+  document.addEventListener("pointerup",endSwipe);
+  document.addEventListener("pointercancel",endSwipe);
+}
+
+/* ---------- 列表事件绑定 ---------- */
+function bindListEvents(){ initSwipeGestures(); }
 
 /* ---------- 启动：一次性把旧记录内嵌高清迁入 IndexedDB，给 localStorage 瘦身 ---------- */
 async function initMigrate(){
