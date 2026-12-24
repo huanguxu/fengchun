@@ -125,13 +125,16 @@
   .rec .ops{ display:flex; gap:8px; }
   .rec .ops button{ background:var(--pri-soft); color:var(--pri-deep); font-size:12.5px; padding:6px 14px; border-radius:12px; border:1px solid rgba(181,113,131,.18); }
   .rec .ops .del{ color:var(--danger); background:#f6e3e2; border-color:rgba(192,107,107,.25); }
-  .swipe-wrap{ position:relative; margin-bottom:12px; }
+  .swipe-wrap{ --swipe-w:68px; position:relative; margin-bottom:12px; }
   .swipe-wrap .rec{ margin-bottom:0; }
-  .swipe-action{ position:absolute; top:0; right:0; bottom:0; width:76px; display:flex; align-items:stretch; transform:translateX(100%); transition:transform .2s ease; z-index:0; }
-  .swipe-move{ width:100%; border:none; border-radius:16px; color:#fff8f2; font-size:14px; font-weight:700; letter-spacing:1px; background:linear-gradient(160deg,#d2b071,#b98d4e); box-shadow:0 3px 12px rgba(151,111,55,.25); }
-  .swipe-wrap.open .swipe-action{ transform:translateX(0); }
-  .swipe-wrap.open .swipe-card{ transform:translateX(-76px); }
-  .swipe-card{ position:relative; z-index:1; transition:transform .2s ease; touch-action:pan-y; }
+  .swipe-action{ position:absolute; top:0; right:0; bottom:0; width:var(--swipe-w); display:flex; align-items:stretch; z-index:0; visibility:hidden; pointer-events:none; }
+  .swipe-move{ width:100%; border:none; border-radius:16px; color:#fff8f2; font-size:12.5px; font-weight:700; letter-spacing:1px; background:linear-gradient(160deg,#d6b0bc,#bd8798); box-shadow:0 4px 14px rgba(159,107,121,.2); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; }
+  .swipe-move svg{ width:19px; height:19px; }
+  .swipe-wrap.open .swipe-action,
+  .swipe-wrap.swiping .swipe-action{ visibility:visible; }
+  .swipe-wrap.open .swipe-move{ pointer-events:auto; }
+  .swipe-wrap.open .swipe-card{ transform:translateX(calc(-1 * var(--swipe-w))); }
+  .swipe-card{ position:relative; z-index:1; transition:transform .22s cubic-bezier(.22,.61,.36,1); touch-action:pan-y; }
   .swipe-wrap.swiping .swipe-card{ transition:none; user-select:none; -webkit-user-select:none; }
   .move-targets{ display:grid; grid-template-columns:1fr 1fr; gap:9px; margin:4px 0 16px; }
   .move-targets button{ padding:12px 8px; border-radius:13px; border:1px solid rgba(201,168,106,.35); background:var(--pri-soft); color:var(--pri-deep); font-size:14px; font-weight:700; }
@@ -245,7 +248,7 @@
   .section-title::before,.section-title::after{ content:""; flex:1; height:1px; background:linear-gradient(90deg,transparent,var(--gold-soft),transparent); }
   .section-title .trose{ width:14px; height:14px; flex-shrink:0; }
   .section-title .trose svg{ width:100%; height:100%; fill:var(--gold); stroke:var(--gold); }
-  .info-btn{ width:15px; height:15px; border-radius:50%; border:1px solid rgba(168,80,80,.35); background:var(--pri-soft); color:var(--pri-deep); font-size:10px; font-weight:800; line-height:1; padding:0; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; letter-spacing:0; flex-shrink:0; }
+  .info-btn{ width:13px; height:13px; border-radius:50%; border:1px solid rgba(168,80,80,.32); background:var(--pri-soft); color:var(--pri-deep); font-size:9px; font-weight:800; line-height:1; padding:0; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; letter-spacing:0; flex-shrink:0; }
   .info-btn.alert{ background:#f6e3e2; border-color:rgba(168,80,80,.65); color:var(--danger); }
   .storage-usage{ font-size:12px; color:var(--sub); line-height:1.5; margin:-2px 6px 12px; text-align:center; letter-spacing:.2px; }
   .storage-usage.warn{ color:var(--danger); }
@@ -570,7 +573,7 @@ function card(r, icon, lines, tags, opsHtml, type){
   </div>`;
   if(!type) return inner;
   return `<div class="swipe-wrap" data-swipe-wrap>
-    <div class="swipe-action"><button class="swipe-move" type="button" onclick="openMoveDialog('${type}','${r.id}')">移动</button></div>
+    <div class="swipe-action"><button class="swipe-move" type="button" onclick="openMoveDialog('${type}','${r.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l-3 3 3 3"/><path d="M9 5l3-3 3 3"/><path d="M15 19l-3 3-3-3"/><path d="M19 9l3 3-3 3"/><path d="M2 12h20"/><path d="M12 2v20"/></svg><span>移动</span></button></div>
     ${inner}
   </div>`;
 }
@@ -2344,7 +2347,7 @@ async function copyCurrentUrl(){
 }
 
 /* ---------- 列表左滑移动手势 ---------- */
-const SWIPE_ACTION_WIDTH = 76;
+const SWIPE_ACTION_WIDTH = 68;
 let swipeState = null;
 let swipeGesturesBound = false;
 function closeAllSwipe(exceptWrap){
