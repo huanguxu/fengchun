@@ -110,7 +110,8 @@
 
   .rec-top{ display:flex; gap:14px; align-items:center; }
   .rec .thumb{ width:95px; height:95px; border-radius:16px; background:var(--pri-soft); flex-shrink:0; display:flex; align-items:center; justify-content:center; overflow:hidden; border:1px solid rgba(201,168,106,.25); position:relative; }
-  .fabric-list .rec .thumb{ width:100px; height:100px; }
+  .fabric-list .rec .thumb{ width:110px; height:110px; }
+  .compact-thumb-list .rec .thumb{ width:80px; height:80px; }
   .rec .thumb svg{ width:36px; height:36px; color:var(--pri-deep); }
   .rec .thumb img{ width:100%; height:100%; object-fit:cover; }
   .rec .thumb .more{ position:absolute; right:0; bottom:0; background:rgba(74,56,54,.55); color:#fff8f2; font-size:11px; padding:2px 7px; border-radius:10px 0 16px 0; }
@@ -649,7 +650,7 @@ function listAccessory(){
     [`数量 ${fmt(r.qty)} ${esc(r.unit||"")}　<span class="price">${money(r.totalPrice)}</span>`, chLine].filter(Boolean),
     [r.shop, r.category].filter(Boolean), opsHtml("accessory",r.id));
   }).join("");
-  return html;
+  return `<div class="compact-thumb-list">${html}</div>`;
 }
 /* ---------- 工具列表 ---------- */
 function listTool(){
@@ -662,7 +663,7 @@ function listTool(){
     [`数量 ${fmt(r.qty)} ${esc(r.unit||"")}　<span class="price">${money(r.totalPrice)}</span>`, chLine].filter(Boolean),
     [r.shop, r.category].filter(Boolean), opsHtml("tool",r.id));
   }).join("");
-  return html;
+  return `<div class="compact-thumb-list">${html}</div>`;
 }
 /* ---------- 收纳汇总页 ---------- */
 function viewMore(){
